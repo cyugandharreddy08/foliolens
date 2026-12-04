@@ -43,6 +43,8 @@ pub struct DocumentInput {
     pub size_bytes: u64,
     pub thumbnail_path: String,
     pub page_paths: Vec<String>,
+    #[serde(default)]
+    pub embedding: Vec<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -192,7 +194,11 @@ impl ScanEngine {
             .train_on_document(&combined_text, &chosen_category, &tags, is_user_override);
 
         let entities = extract_entities(&combined_text);
-        let embedding = embed_text(&combined_text);
+        let embedding = if !input.embedding.is_empty() {
+            input.embedding
+        } else {
+            embed_text(&combined_text)
+        };
         let summary = build_summary(&input.ocr_text, &entities);
 
         let record = DocumentRecord {

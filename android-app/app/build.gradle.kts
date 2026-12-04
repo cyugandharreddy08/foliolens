@@ -78,9 +78,11 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$cameraXVersion")
     implementation("androidx.camera:camera-view:$cameraXVersion")
 
-    // On-device Offline OCR + Specialist Document Scanner ML Model (ML Kit)
+    // Pretrained On-Device ML Models (Google ML Kit + MediaPipe Tasks Text)
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:entity-extraction:16.0.0-beta5")
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1")
+    implementation("com.google.mediapipe:tasks-text:0.10.21")
 
     // Fast JSON serialization for Rust JNI bridge
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")

@@ -1,11 +1,14 @@
 package com.scanforge.ai.viewmodel
 
 import android.app.Application
+import android.content.ContentUris
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.scanforge.ai.ml.PretrainedMlHelper
 import com.scanforge.ai.ocr.OcrAndPdfHelper
 import com.scanforge.ai.rust.DocumentInput
 import com.scanforge.ai.rust.DocumentRecord
@@ -51,7 +54,9 @@ data class LibraryUiState(
 class ScanViewModel(app: Application) : AndroidViewModel(app) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val scansDir = File(app.filesDir, "scans").apply { mkdirs() }
+    private val pretrainedMl by lazy { PretrainedMlHelper(app) }
     private var sampleCounter = 0
+    private var hasAutoScannedStorage = false
 
     private val _uiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
@@ -241,17 +246,22 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                     ?: "Scanned Document"
             }
 
+            val combined = "$inferredTitle $ocrText"
+            val (pretrainedCat, _) = pretrainedMl.classifyWithPretrainedEmbeddings(combined)
+            val pretrainedEmb = pretrainedMl.embed(combined).toList()
+
             val input = DocumentInput(
                 id = docId,
                 title = inferredTitle,
-                category = null,
+                category = pretrainedCat.takeIf { it != "General" },
                 tags = emptyList(),
                 ocrText = ocrText,
                 createdAtMs = System.currentTimeMillis(),
                 pageCount = 1,
                 sizeBytes = pageFile.length(),
                 thumbnailPath = pageFile.absolutePath,
-                pagePaths = listOf(pageFile.absolutePath)
+                pagePaths = listOf(pageFile.absolutePath),
+                embedding = pretrainedEmb
             )
             val recordJson = RustBridge.upsertDocument(json.encodeToString(input))
             val record = runCatching { json.decodeFromString<DocumentRecord>(recordJson) }.getOrNull()
@@ -365,17 +375,21 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                 val ocrText = ocrBuilder.toString().trim()
                 val title = ocrText.lineSequence().firstOrNull { it.isNotBlank() }?.take(42)?.trim()
                     ?: "Scanned Document"
+                val combined = "$title $ocrText"
+                val (pretrainedCat, _) = pretrainedMl.classifyWithPretrainedEmbeddings(combined)
+                val pretrainedEmb = pretrainedMl.embed(combined).toList()
                 val input = DocumentInput(
                     id = docId,
                     title = title,
-                    category = null,
+                    category = pretrainedCat.takeIf { it != "General" },
                     tags = emptyList(),
                     ocrText = ocrText,
                     createdAtMs = System.currentTimeMillis(),
                     pageCount = savedPaths.size,
                     sizeBytes = totalBytes,
                     thumbnailPath = savedPaths.first(),
-                    pagePaths = savedPaths
+                    pagePaths = savedPaths,
+                    embedding = pretrainedEmb
                 )
                 val recordJson = RustBridge.upsertDocument(json.encodeToString(input))
                 val record = runCatching { json.decodeFromString<DocumentRecord>(recordJson) }.getOrNull()
@@ -387,6 +401,105 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 _uiState.value = _uiState.value.copy(isProcessing = false)
             }
+        }
+    }
+
+    /**
+     * Automatically scans device storage images after storage permission is granted,
+     * runs ML Kit OCR + Pretrained Universal Sentence Encoder classification,
+     * and indexes + sorts all readable documents in the Rust engine.
+     */
+    fun scanDeviceStorageAndSort(maxItems: Int = 25) {
+        if (hasAutoScannedStorage) return
+        hasAutoScannedStorage = true
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            _uiState.value = _uiState.value.copy(
+                isProcessing = true,
+                statusBanner = "Reading & auto-sorting device documents..."
+            )
+            val projection = arrayOf(
+                MediaStore.Images.Media._ID,
+                MediaStore.Images.Media.DISPLAY_NAME,
+                MediaStore.Images.Media.DATE_ADDED,
+                MediaStore.Images.Media.SIZE
+            )
+            val sortOrder = "${MediaStore.Images.Media.DATE_ADDED} DESC"
+            var indexedCount = 0
+
+            runCatching {
+                app.contentResolver.query(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    projection,
+                    null,
+                    null,
+                    sortOrder
+                )?.use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                    val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+                    val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
+                    val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
+
+                    var checked = 0
+                    while (cursor.moveToNext() && checked < maxItems) {
+                        checked++
+                        val mediaId = cursor.getLong(idCol)
+                        val displayName = cursor.getString(nameCol) ?: "Doc_$mediaId"
+                        val dateSec = cursor.getLong(dateCol)
+                        val sizeBytes = cursor.getLong(sizeCol)
+                        val docId = "media_$mediaId"
+
+                        val uri = ContentUris.withAppendedId(
+                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                            mediaId
+                        )
+
+                        val bmp = app.contentResolver.openInputStream(uri)?.use { stream ->
+                            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                            BitmapFactory.decodeStream(stream, null, opts)
+                        } ?: continue
+
+                        val ocrText = OcrAndPdfHelper.recognizeText(bmp)
+                        if (ocrText.length >= 12) {
+                            val pageFile = File(scansDir, "${docId}_p1.png")
+                            if (!pageFile.exists()) {
+                                FileOutputStream(pageFile).use { fos ->
+                                    bmp.compress(Bitmap.CompressFormat.PNG, 90, fos)
+                                }
+                            }
+                            val combined = "$displayName $ocrText"
+                            val (cat, _) = pretrainedMl.classifyWithPretrainedEmbeddings(combined)
+                            val emb = pretrainedMl.embed(combined).toList()
+                            val input = DocumentInput(
+                                id = docId,
+                                title = displayName.substringBeforeLast('.').ifBlank { displayName },
+                                category = cat.takeIf { it != "General" },
+                                tags = emptyList(),
+                                ocrText = ocrText,
+                                createdAtMs = if (dateSec > 0) dateSec * 1000L else System.currentTimeMillis(),
+                                pageCount = 1,
+                                sizeBytes = sizeBytes.coerceAtLeast(pageFile.length()),
+                                thumbnailPath = pageFile.absolutePath,
+                                pagePaths = listOf(pageFile.absolutePath),
+                                embedding = emb
+                            )
+                            RustBridge.upsertDocument(json.encodeToString(input))
+                            indexedCount++
+                        }
+                        bmp.recycle()
+                    }
+                }
+            }
+
+            _uiState.value = _uiState.value.copy(
+                isProcessing = false,
+                statusBanner = if (indexedCount > 0) {
+                    "Auto-read & sorted $indexedCount device documents"
+                } else {
+                    "Storage connected • Ready to scan & sort"
+                }
+            )
+            refreshSearch()
         }
     }
 

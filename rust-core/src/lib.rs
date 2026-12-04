@@ -283,6 +283,7 @@ mod tests {
             size_bytes: 20480,
             thumbnail_path: "/tmp/1.png".into(),
             page_paths: vec!["/tmp/1.png".into()],
+            embedding: vec![],
         });
 
         engine.upsert_document(DocumentInput {
@@ -296,6 +297,7 @@ mod tests {
             size_bytes: 51200,
             thumbnail_path: "/tmp/2.png".into(),
             page_paths: vec!["/tmp/2.png".into()],
+            embedding: vec![],
         });
 
         // Verify local ML learned the user's custom "University Research" category!

@@ -78,6 +78,12 @@ class MainActivity : ComponentActivity() {
                     otaState = OtaUpdateManager.checkForUpdate()
                 }
 
+                LaunchedEffect(hasStoragePermission) {
+                    if (hasStoragePermission) {
+                        vm.scanDeviceStorageAndSort()
+                    }
+                }
+
                 (otaState as? OtaState.UpdateRequired)?.let { req ->
                     AlertDialog(
                         onDismissRequest = {

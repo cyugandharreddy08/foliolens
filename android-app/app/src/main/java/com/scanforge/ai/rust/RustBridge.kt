@@ -95,7 +95,8 @@ data class DocumentInput(
     @SerialName("page_count") val pageCount: Int,
     @SerialName("size_bytes") val sizeBytes: Long,
     @SerialName("thumbnail_path") val thumbnailPath: String,
-    @SerialName("page_paths") val pagePaths: List<String>
+    @SerialName("page_paths") val pagePaths: List<String>,
+    val embedding: List<Float> = emptyList()
 )
 
 @Serializable
