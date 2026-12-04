@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Precision Scanner Corner Brackets -->
+    <path
+        android:strokeColor="#2DD4BF"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M24,34 L24,24 L34,24 M74,24 L84,24 L84,34 M84,74 L84,84 L74,84 M34,84 L24,84 L24,74" />
+
+    <!-- Document Sheet -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M34,30 L64,30 L74,40 L74,78 L34,78 Z" />
+
+    <!-- Folded Corner -->
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M64,30 L64,40 L74,40 Z" />
+
+    <!-- Text Lines -->
+    <path
+        android:strokeColor="#334155"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M41,47 L63,47 M41,55 L67,55 M41,63 L59,63" />
+
+    <!-- Glowing Laser Scan Beam -->
+    <path
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="3.0"
+        android:strokeLineCap="round"
+        android:pathData="M28,58 L80,58" />
+
+    <!-- AI Sparkle Node -->
+    <path
+        android:fillColor="#2DD4BF"
+        android:pathData="M70,66 L72,70 L76,72 L72,74 L70,78 L68,74 L64,72 L68,70 Z" />
+</vector>

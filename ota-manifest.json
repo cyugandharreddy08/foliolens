@@ -1,0 +1,8 @@
+{
+  "latestVersionCode": 1,
+  "latestVersionName": "1.0.0",
+  "minSupportedVersionCode": 1,
+  "forceUpdate": true,
+  "apkUrl": "https://github.com/cyugandharreddy08/foliolens/releases/latest/download/foliolens-release.apk",
+  "releaseNotes": "Initial production release of FolioLens with Rust core engine, local user-data ML, and forced OTA updates."
+}

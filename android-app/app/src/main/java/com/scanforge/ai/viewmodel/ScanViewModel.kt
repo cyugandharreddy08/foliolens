@@ -1,0 +1,277 @@
+package com.scanforge.ai.viewmodel
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.scanforge.ai.ocr.OcrAndPdfHelper
+import com.scanforge.ai.rust.DocumentInput
+import com.scanforge.ai.rust.DocumentRecord
+import com.scanforge.ai.rust.EngineStats
+import com.scanforge.ai.rust.FilterMode
+import com.scanforge.ai.rust.RustBridge
+import com.scanforge.ai.rust.SearchHit
+import com.scanforge.ai.rust.SearchResponse
+import com.scanforge.ai.rust.SortOrder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+
+data class PendingScan(
+    val rawBitmap: Bitmap,
+    val detectedQuad: FloatArray,
+    val previewBitmap: Bitmap,
+    val filterMode: FilterMode,
+    val fallbackOcr: String = ""
+)
+
+data class LibraryUiState(
+    val query: String = "",
+    val selectedCategory: String = "All",
+    val sortOrder: SortOrder = SortOrder.RELEVANCE,
+    val hits: List<SearchHit> = emptyList(),
+    val totalIndexed: Int = 0,
+    val searchLatencyUs: Long = 0L,
+    val stats: EngineStats = EngineStats(),
+    val isProcessing: Boolean = false,
+    val statusBanner: String? = null
+)
+
+class ScanViewModel(app: Application) : AndroidViewModel(app) {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val scansDir = File(app.filesDir, "scans").apply { mkdirs() }
+    private var sampleCounter = 0
+
+    private val _uiState = MutableStateFlow(LibraryUiState())
+    val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
+
+    private val _pendingScan = MutableStateFlow<PendingScan?>(null)
+    val pendingScan: StateFlow<PendingScan?> = _pendingScan.asStateFlow()
+
+    private val _selectedDoc = MutableStateFlow<DocumentRecord?>(null)
+    val selectedDoc: StateFlow<DocumentRecord?> = _selectedDoc.asStateFlow()
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            val dbDir = File(getApplication<Application>().filesDir, "rust_db").apply { mkdirs() }
+            RustBridge.initEngine(dbDir.absolutePath)
+            refreshSearch()
+        }
+    }
+
+    fun updateQuery(q: String) {
+        _uiState.value = _uiState.value.copy(query = q)
+        refreshSearch()
+    }
+
+    fun selectCategory(cat: String) {
+        _uiState.value = _uiState.value.copy(selectedCategory = cat)
+        refreshSearch()
+    }
+
+    fun selectSortOrder(order: SortOrder) {
+        _uiState.value = _uiState.value.copy(sortOrder = order)
+        refreshSearch()
+    }
+
+    fun clearBanner() {
+        _uiState.value = _uiState.value.copy(statusBanner = null)
+    }
+
+    fun refreshSearch() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val st = _uiState.value
+            val respJson = RustBridge.searchDocuments(
+                st.query,
+                st.selectedCategory,
+                st.sortOrder.id,
+                100
+            )
+            val statsJson = RustBridge.getEngineStats()
+            val resp = runCatching { json.decodeFromString<SearchResponse>(respJson) }
+                .getOrDefault(SearchResponse())
+            val stats = runCatching { json.decodeFromString<EngineStats>(statsJson) }
+                .getOrDefault(EngineStats())
+
+            _uiState.value = _uiState.value.copy(
+                hits = resp.hits,
+                totalIndexed = resp.totalIndexed,
+                searchLatencyUs = resp.latencyUs,
+                stats = stats
+            )
+        }
+    }
+
+    fun prepareScan(bitmap: Bitmap, fallbackOcr: String = "") {
+        viewModelScope.launch(Dispatchers.Default) {
+            _uiState.value = _uiState.value.copy(isProcessing = true)
+            val rgba = RustBridge.bitmapToRgba(bitmap)
+            val quad = RustBridge.detectQuad(rgba, bitmap.width, bitmap.height)
+            val outW = 900
+            val outH = 1200
+            val warpedBytes = RustBridge.warpAndEnhance(
+                rgba,
+                bitmap.width,
+                bitmap.height,
+                quad,
+                outW,
+                outH,
+                FilterMode.MAGIC_COLOR.id
+            )
+            val preview = RustBridge.rgbaToBitmap(warpedBytes, outW, outH)
+            _pendingScan.value = PendingScan(
+                rawBitmap = bitmap,
+                detectedQuad = quad,
+                previewBitmap = preview,
+                filterMode = FilterMode.MAGIC_COLOR,
+                fallbackOcr = fallbackOcr
+            )
+            _uiState.value = _uiState.value.copy(isProcessing = false)
+        }
+    }
+
+    fun updatePendingFilter(filter: FilterMode) {
+        val current = _pendingScan.value ?: return
+        viewModelScope.launch(Dispatchers.Default) {
+            _uiState.value = _uiState.value.copy(isProcessing = true)
+            val rgba = RustBridge.bitmapToRgba(current.rawBitmap)
+            val outW = 900
+            val outH = 1200
+            val warpedBytes = RustBridge.warpAndEnhance(
+                rgba,
+                current.rawBitmap.width,
+                current.rawBitmap.height,
+                current.detectedQuad,
+                outW,
+                outH,
+                filter.id
+            )
+            val preview = RustBridge.rgbaToBitmap(warpedBytes, outW, outH)
+            _pendingScan.value = current.copy(previewBitmap = preview, filterMode = filter)
+            _uiState.value = _uiState.value.copy(isProcessing = false)
+        }
+    }
+
+    fun discardPendingScan() {
+        _pendingScan.value = null
+    }
+
+    fun commitPendingScan(customTitle: String = "", onDone: (DocumentRecord?) -> Unit = {}) {
+        val pending = _pendingScan.value ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.value = _uiState.value.copy(isProcessing = true)
+            val docId = UUID.randomUUID().toString()
+            val pageFile = File(scansDir, "${docId}_p1.png")
+            FileOutputStream(pageFile).use { fos ->
+                pending.previewBitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
+            }
+
+            val mlKitText = OcrAndPdfHelper.recognizeText(pending.previewBitmap)
+            val ocrText = mlKitText.ifBlank { pending.fallbackOcr }
+            val inferredTitle = customTitle.trim().ifEmpty {
+                ocrText.lineSequence().firstOrNull { it.isNotBlank() }?.take(42)?.trim()
+                    ?: "Scanned Document"
+            }
+
+            val input = DocumentInput(
+                id = docId,
+                title = inferredTitle,
+                category = null,
+                tags = emptyList(),
+                ocrText = ocrText,
+                createdAtMs = System.currentTimeMillis(),
+                pageCount = 1,
+                sizeBytes = pageFile.length(),
+                thumbnailPath = pageFile.absolutePath,
+                pagePaths = listOf(pageFile.absolutePath)
+            )
+            val recordJson = RustBridge.upsertDocument(json.encodeToString(input))
+            val record = runCatching { json.decodeFromString<DocumentRecord>(recordJson) }.getOrNull()
+
+            _pendingScan.value = null
+            _uiState.value = _uiState.value.copy(
+                isProcessing = false,
+                statusBanner = record?.let { "Indexed & trained ML as '${it.category}'" }
+            )
+            refreshSearch()
+            withContext(Dispatchers.Main) {
+                onDone(record)
+            }
+        }
+    }
+
+    fun runQuickSampleScan(onDone: (DocumentRecord?) -> Unit = {}) {
+        val (bmp, fallback) = OcrAndPdfHelper.generateSampleDocumentBitmap(sampleCounter++)
+        prepareScan(bmp, fallback)
+        viewModelScope.launch(Dispatchers.Default) {
+            // Wait briefly for prepareScan to finish if triggered directly
+            while (_pendingScan.value == null) {
+                kotlinx.coroutines.delay(40)
+            }
+            commitPendingScan(onDone = onDone)
+        }
+    }
+
+    fun openDocument(doc: DocumentRecord) {
+        _selectedDoc.value = doc
+    }
+
+    fun closeDocument() {
+        _selectedDoc.value = null
+    }
+
+    fun trainLocalMlFeedback(
+        docId: String,
+        newCategory: String,
+        newTags: List<String>,
+        newTitle: String
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val tagsJson = json.encodeToString(newTags)
+            val updatedJson = RustBridge.trainFeedback(docId, newCategory, tagsJson, newTitle)
+            val updated = runCatching { json.decodeFromString<DocumentRecord>(updatedJson) }.getOrNull()
+            if (updated != null) {
+                _selectedDoc.value = updated
+                _uiState.value = _uiState.value.copy(
+                    statusBanner = "Local ML model updated with '$newCategory'"
+                )
+                refreshSearch()
+            }
+        }
+    }
+
+    fun exportDocumentPdf(doc: DocumentRecord) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val pdfFile = OcrAndPdfHelper.exportPdf(getApplication(), doc.title, doc.pagePaths)
+            _uiState.value = _uiState.value.copy(
+                statusBanner = if (pdfFile != null) {
+                    "PDF exported: ${pdfFile.name}"
+                } else {
+                    "PDF export failed"
+                }
+            )
+        }
+    }
+
+    fun deleteDocument(docId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            RustBridge.deleteDocument(docId)
+            _selectedDoc.value = null
+            _uiState.value = _uiState.value.copy(statusBanner = "Document deleted")
+            refreshSearch()
+        }
+    }
+
+    fun loadBitmap(path: String): Bitmap? = runCatching {
+        BitmapFactory.decodeFile(path)
+    }.getOrNull()
+}

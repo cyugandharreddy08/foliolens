@@ -1,0 +1,20 @@
+[package]
+name = "scanforge_core"
+version = "0.1.0"
+edition = "2021"
+description = "Ultra-fast pure-Rust document processing, perspective dewarping, local ML classification, and hybrid search engine for Android."
+
+[lib]
+name = "scanforge_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = "0.21"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
