@@ -8,7 +8,6 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.scanforge.ai.ml.PretrainedMlHelper
 import com.scanforge.ai.ocr.OcrAndPdfHelper
 import com.scanforge.ai.rust.DocumentInput
 import com.scanforge.ai.rust.DocumentRecord
@@ -54,7 +53,6 @@ data class LibraryUiState(
 class ScanViewModel(app: Application) : AndroidViewModel(app) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val scansDir = File(app.filesDir, "scans").apply { mkdirs() }
-    private val pretrainedMl by lazy { PretrainedMlHelper(app) }
     private var sampleCounter = 0
     private var hasAutoScannedStorage = false
 
@@ -246,34 +244,29 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                     ?: "Scanned Document"
             }
 
-            val combined = "$inferredTitle $ocrText"
-            val (pretrainedCat, _) = pretrainedMl.classifyWithPretrainedEmbeddings(combined)
-            val pretrainedEmb = pretrainedMl.embed(combined).toList()
-
             val input = DocumentInput(
                 id = docId,
                 title = inferredTitle,
-                category = pretrainedCat.takeIf { it != "General" },
+                category = null,
                 tags = emptyList(),
                 ocrText = ocrText,
                 createdAtMs = System.currentTimeMillis(),
                 pageCount = 1,
                 sizeBytes = pageFile.length(),
                 thumbnailPath = pageFile.absolutePath,
-                pagePaths = listOf(pageFile.absolutePath),
-                embedding = pretrainedEmb
+                pagePaths = listOf(pageFile.absolutePath)
             )
-            val recordJson = RustBridge.upsertDocument(json.encodeToString(input))
-            val record = runCatching { json.decodeFromString<DocumentRecord>(recordJson) }.getOrNull()
+            RustBridge.upsertDocument(json.encodeToString(input))
+            RustBridge.autoDiscoverCategories()
 
             _pendingScan.value = null
             _uiState.value = _uiState.value.copy(
                 isProcessing = false,
-                statusBanner = record?.let { "Indexed & trained ML as '${it.category}'" }
+                statusBanner = "Scanned & dynamically categorized"
             )
             refreshSearch()
             withContext(Dispatchers.Main) {
-                onDone(record)
+                onDone(null)
             }
         }
     }
@@ -375,27 +368,23 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                 val ocrText = ocrBuilder.toString().trim()
                 val title = ocrText.lineSequence().firstOrNull { it.isNotBlank() }?.take(42)?.trim()
                     ?: "Scanned Document"
-                val combined = "$title $ocrText"
-                val (pretrainedCat, _) = pretrainedMl.classifyWithPretrainedEmbeddings(combined)
-                val pretrainedEmb = pretrainedMl.embed(combined).toList()
                 val input = DocumentInput(
                     id = docId,
                     title = title,
-                    category = pretrainedCat.takeIf { it != "General" },
+                    category = null,
                     tags = emptyList(),
                     ocrText = ocrText,
                     createdAtMs = System.currentTimeMillis(),
                     pageCount = savedPaths.size,
                     sizeBytes = totalBytes,
                     thumbnailPath = savedPaths.first(),
-                    pagePaths = savedPaths,
-                    embedding = pretrainedEmb
+                    pagePaths = savedPaths
                 )
-                val recordJson = RustBridge.upsertDocument(json.encodeToString(input))
-                val record = runCatching { json.decodeFromString<DocumentRecord>(recordJson) }.getOrNull()
+                RustBridge.upsertDocument(json.encodeToString(input))
+                RustBridge.autoDiscoverCategories()
                 _uiState.value = _uiState.value.copy(
                     isProcessing = false,
-                    statusBanner = record?.let { "ML Kit + Rust indexed '${it.category}' (${it.pageCount}p)" }
+                    statusBanner = "ML Kit scanned & dynamically sorted (${savedPaths.size}p)"
                 )
                 refreshSearch()
             } else {
@@ -467,21 +456,17 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                                     bmp.compress(Bitmap.CompressFormat.PNG, 90, fos)
                                 }
                             }
-                            val combined = "$displayName $ocrText"
-                            val (cat, _) = pretrainedMl.classifyWithPretrainedEmbeddings(combined)
-                            val emb = pretrainedMl.embed(combined).toList()
                             val input = DocumentInput(
                                 id = docId,
                                 title = displayName.substringBeforeLast('.').ifBlank { displayName },
-                                category = cat.takeIf { it != "General" },
+                                category = null,
                                 tags = emptyList(),
                                 ocrText = ocrText,
                                 createdAtMs = if (dateSec > 0) dateSec * 1000L else System.currentTimeMillis(),
                                 pageCount = 1,
                                 sizeBytes = sizeBytes.coerceAtLeast(pageFile.length()),
                                 thumbnailPath = pageFile.absolutePath,
-                                pagePaths = listOf(pageFile.absolutePath),
-                                embedding = emb
+                                pagePaths = listOf(pageFile.absolutePath)
                             )
                             RustBridge.upsertDocument(json.encodeToString(input))
                             indexedCount++
@@ -491,10 +476,14 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
 
+            if (indexedCount > 0) {
+                RustBridge.autoDiscoverCategories()
+            }
+
             _uiState.value = _uiState.value.copy(
                 isProcessing = false,
                 statusBanner = if (indexedCount > 0) {
-                    "Auto-read & sorted $indexedCount device documents"
+                    "Auto-read & dynamically categorized $indexedCount documents"
                 } else {
                     "Storage connected • Ready to scan & sort"
                 }

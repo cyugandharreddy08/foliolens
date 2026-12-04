@@ -54,19 +54,10 @@ fun LibraryScreen(
     onImportGallery: () -> Unit,
     onOpenDoc: (DocumentRecord) -> Unit
 ) {
-    val defaultCategories = listOf(
-        "All",
-        "Receipts & Invoices",
-        "IDs & Cards",
-        "Contracts & Legal",
-        "Notes & Whiteboard",
-        "Medical & Health",
-        "Academic & Books"
-    )
     val dynamicCategories = state.stats.categories.mapNotNull { pair ->
         pair.firstOrNull()?.toString()?.trim('"')
     }
-    val allCategories = (defaultCategories + dynamicCategories).distinct()
+    val allCategories = (listOf("All") + dynamicCategories).distinct()
 
     val pulseTransition = rememberInfiniteTransition(label = "PulseDot")
     val pulseAlpha by pulseTransition.animateFloat(

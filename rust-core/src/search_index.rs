@@ -531,6 +531,122 @@ impl ScanEngine {
     pub fn predict_category(&self, text: &str) -> CategoryPrediction {
         self.ml_model.predict_category(text)
     }
+
+    /// Unsupervised clustering & automatic category naming over all indexed documents.
+    /// Discovers emergent category names directly from the user's files (no fixed categories).
+    pub fn auto_discover_categories(&mut self) -> EngineStats {
+        let n = self.docs.len();
+        if n == 0 {
+            return self.stats();
+        }
+
+        // 1. Greedy cosine clustering over document embeddings
+        let mut assigned = vec![false; n];
+        let mut clusters: Vec<Vec<usize>> = Vec::new();
+        for i in 0..n {
+            if assigned[i] {
+                continue;
+            }
+            assigned[i] = true;
+            let mut cluster = vec![i];
+            for j in (i + 1)..n {
+                if !assigned[j] {
+                    let sim = dot_product(&self.docs[i].embedding, &self.docs[j].embedding);
+                    if sim >= 0.26 {
+                        assigned[j] = true;
+                        cluster.push(j);
+                    }
+                }
+            }
+            clusters.push(cluster);
+        }
+
+        // 2. Global document frequency for TF-IDF cluster naming
+        let mut global_df: HashMap<String, usize> = HashMap::new();
+        let doc_tokens: Vec<Vec<String>> = self
+            .docs
+            .iter()
+            .map(|d| {
+                let combined = format!("{} {}", d.title, d.ocr_text);
+                tokenize(&combined)
+                    .into_iter()
+                    .filter(|t| t.len() >= 3 && !is_stopword(t) && !t.chars().all(|c| c.is_ascii_digit()))
+                    .collect()
+            })
+            .collect();
+
+        for toks in &doc_tokens {
+            let mut seen = std::collections::HashSet::new();
+            for t in toks {
+                if seen.insert(t.clone()) {
+                    *global_df.entry(t.clone()).or_insert(0) += 1;
+                }
+            }
+        }
+
+        // 3. Name each cluster by its top 1-2 discriminative TF-IDF keywords
+        for cluster in clusters {
+            let mut cluster_tf: HashMap<String, f32> = HashMap::new();
+            for &idx in &cluster {
+                for t in &doc_tokens[idx] {
+                    *cluster_tf.entry(t.clone()).or_insert(0.0) += 1.0;
+                }
+                for t in tokenize(&self.docs[idx].title) {
+                    if t.len() >= 3 && !is_stopword(&t) && !t.chars().all(|c| c.is_ascii_digit()) {
+                        *cluster_tf.entry(t).or_insert(0.0) += 2.0;
+                    }
+                }
+            }
+
+            let mut scored: Vec<(String, f32)> = cluster_tf
+                .into_iter()
+                .map(|(term, tf)| {
+                    let df = *global_df.get(&term).unwrap_or(&1) as f32;
+                    let idf = ((n as f32 + 1.0) / (df + 0.5)).ln().max(0.2);
+                    (term, tf * idf)
+                })
+                .collect();
+            scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+
+            let cat_name = if scored.is_empty() {
+                "General".to_string()
+            } else {
+                scored
+                    .iter()
+                    .take(2)
+                    .map(|(w, _)| capitalize_word(w))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+
+            for &idx in &cluster {
+                self.docs[idx].category = cat_name.clone();
+                self.docs[idx].category_confidence = 0.92;
+            }
+        }
+
+        self.rebuild_index();
+        self.save_to_disk();
+        self.stats()
+    }
+}
+
+fn capitalize_word(w: &str) -> String {
+    let mut chars = w.chars();
+    match chars.next() {
+        None => String::new(),
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+    }
+}
+
+fn is_stopword(w: &str) -> bool {
+    matches!(
+        w,
+        "the" | "and" | "for" | "with" | "that" | "this" | "from" | "your" | "are" | "was"
+            | "were" | "have" | "has" | "had" | "not" | "but" | "you" | "all" | "can" | "will"
+            | "total" | "amount" | "date" | "page" | "scan" | "scanned" | "document" | "doc"
+            | "due" | "via" | "inc" | "ltd" | "www" | "com" | "http" | "https"
+    )
 }
 
 fn build_summary(ocr_text: &str, entities: &ExtractedEntities) -> String {

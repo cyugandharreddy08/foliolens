@@ -238,6 +238,19 @@ pub extern "system" fn Java_com_scanforge_ai_rust_RustBridge_getEngineStats<'loc
     to_jstring(&mut env, &res)
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_scanforge_ai_rust_RustBridge_autoDiscoverCategories<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) -> JString<'local> {
+    let res = if let Ok(mut guard) = get_engine().lock() {
+        serde_json::to_string(&guard.auto_discover_categories()).unwrap_or_else(|_| "{}".to_string())
+    } else {
+        "{}".to_string()
+    };
+    to_jstring(&mut env, &res)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

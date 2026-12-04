@@ -40,6 +40,7 @@ object RustBridge {
 
     external fun predictCategory(text: String): String
     external fun getEngineStats(): String
+    external fun autoDiscoverCategories(): String
 
     fun bitmapToRgba(bitmap: Bitmap): ByteArray {
         val argb = if (bitmap.config == Bitmap.Config.ARGB_8888) {
