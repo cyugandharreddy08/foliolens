@@ -29,8 +29,9 @@ import java.util.UUID
 data class PendingScan(
     val rawBitmap: Bitmap,
     val detectedQuad: FloatArray,
-    val previewBitmap: Bitmap,
-    val filterMode: FilterMode,
+    val previewBitmap: Bitmap? = null,
+    val filterMode: FilterMode = FilterMode.MAGIC_COLOR,
+    val isCornersConfirmed: Boolean = false,
     val fallbackOcr: String = ""
 )
 
@@ -111,29 +112,85 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun prepareScan(bitmap: Bitmap, fallbackOcr: String = "") {
+    fun prepareScan(bitmap: Bitmap, fallbackOcr: String = "", autoConfirm: Boolean = false) {
         viewModelScope.launch(Dispatchers.Default) {
             _uiState.value = _uiState.value.copy(isProcessing = true)
             val rgba = RustBridge.bitmapToRgba(bitmap)
             val quad = RustBridge.detectQuad(rgba, bitmap.width, bitmap.height)
+            if (autoConfirm) {
+                val outW = 900
+                val outH = 1200
+                val warpedBytes = RustBridge.warpAndEnhance(
+                    rgba,
+                    bitmap.width,
+                    bitmap.height,
+                    quad,
+                    outW,
+                    outH,
+                    FilterMode.MAGIC_COLOR.id
+                )
+                val preview = RustBridge.rgbaToBitmap(warpedBytes, outW, outH)
+                _pendingScan.value = PendingScan(
+                    rawBitmap = bitmap,
+                    detectedQuad = quad,
+                    previewBitmap = preview,
+                    filterMode = FilterMode.MAGIC_COLOR,
+                    isCornersConfirmed = true,
+                    fallbackOcr = fallbackOcr
+                )
+            } else {
+                _pendingScan.value = PendingScan(
+                    rawBitmap = bitmap,
+                    detectedQuad = quad,
+                    previewBitmap = null,
+                    filterMode = FilterMode.MAGIC_COLOR,
+                    isCornersConfirmed = false,
+                    fallbackOcr = fallbackOcr
+                )
+            }
+            _uiState.value = _uiState.value.copy(isProcessing = false)
+        }
+    }
+
+    fun updateCorner(index: Int, normX: Float, normY: Float) {
+        val current = _pendingScan.value ?: return
+        val updated = current.detectedQuad.copyOf()
+        if (index in 0..3) {
+            updated[index * 2] = normX.coerceIn(0f, 1f)
+            updated[index * 2 + 1] = normY.coerceIn(0f, 1f)
+            _pendingScan.value = current.copy(detectedQuad = updated)
+        }
+    }
+
+    fun reDetectCorners() {
+        val current = _pendingScan.value ?: return
+        viewModelScope.launch(Dispatchers.Default) {
+            val rgba = RustBridge.bitmapToRgba(current.rawBitmap)
+            val quad = RustBridge.detectQuad(rgba, current.rawBitmap.width, current.rawBitmap.height)
+            _pendingScan.value = current.copy(detectedQuad = quad)
+        }
+    }
+
+    fun confirmCornersAndEnhance() {
+        val current = _pendingScan.value ?: return
+        viewModelScope.launch(Dispatchers.Default) {
+            _uiState.value = _uiState.value.copy(isProcessing = true)
+            val rgba = RustBridge.bitmapToRgba(current.rawBitmap)
             val outW = 900
             val outH = 1200
             val warpedBytes = RustBridge.warpAndEnhance(
                 rgba,
-                bitmap.width,
-                bitmap.height,
-                quad,
+                current.rawBitmap.width,
+                current.rawBitmap.height,
+                current.detectedQuad,
                 outW,
                 outH,
-                FilterMode.MAGIC_COLOR.id
+                current.filterMode.id
             )
             val preview = RustBridge.rgbaToBitmap(warpedBytes, outW, outH)
-            _pendingScan.value = PendingScan(
-                rawBitmap = bitmap,
-                detectedQuad = quad,
+            _pendingScan.value = current.copy(
                 previewBitmap = preview,
-                filterMode = FilterMode.MAGIC_COLOR,
-                fallbackOcr = fallbackOcr
+                isCornersConfirmed = true
             )
             _uiState.value = _uiState.value.copy(isProcessing = false)
         }
@@ -167,15 +224,16 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     fun commitPendingScan(customTitle: String = "", onDone: (DocumentRecord?) -> Unit = {}) {
         val pending = _pendingScan.value ?: return
+        val preview = pending.previewBitmap ?: return
         viewModelScope.launch(Dispatchers.IO) {
             _uiState.value = _uiState.value.copy(isProcessing = true)
             val docId = UUID.randomUUID().toString()
             val pageFile = File(scansDir, "${docId}_p1.png")
             FileOutputStream(pageFile).use { fos ->
-                pending.previewBitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
+                preview.compress(Bitmap.CompressFormat.PNG, 95, fos)
             }
 
-            val mlKitText = OcrAndPdfHelper.recognizeText(pending.previewBitmap)
+            val mlKitText = OcrAndPdfHelper.recognizeText(preview)
             val ocrText = mlKitText.ifBlank { pending.fallbackOcr }
             val inferredTitle = customTitle.trim().ifEmpty {
                 ocrText.lineSequence().firstOrNull { it.isNotBlank() }?.take(42)?.trim()
@@ -211,10 +269,10 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     fun runQuickSampleScan(onDone: (DocumentRecord?) -> Unit = {}) {
         val (bmp, fallback) = OcrAndPdfHelper.generateSampleDocumentBitmap(sampleCounter++)
-        prepareScan(bmp, fallback)
+        prepareScan(bmp, fallback, autoConfirm = true)
         viewModelScope.launch(Dispatchers.Default) {
             // Wait briefly for prepareScan to finish if triggered directly
-            while (_pendingScan.value == null) {
+            while (_pendingScan.value?.isCornersConfirmed != true) {
                 kotlinx.coroutines.delay(40)
             }
             commitPendingScan(onDone = onDone)

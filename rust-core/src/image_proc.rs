@@ -44,17 +44,21 @@ impl FilterMode {
     }
 }
 
-/// Fast normalized document quad detector using downsampled Sobel gradients
-/// and extreme-corner projection on strong foreground edges.
+/// Fast, noise-resilient 4-corner document detector:
+/// 1. Downsamples & applies Gaussian smoothing to suppress desk/background texture.
+/// 2. Segments the dominant page region via Otsu thresholding + largest connected component
+///    (with Sobel-edge fallback for low-contrast or dark-on-light documents).
+/// 3. Extracts the outer contour, computes its Convex Hull, and selects the 4 corners
+///    (TL, TR, BR, BL) via Douglas-Peucker / extreme-projection on the clean hull.
 pub fn detect_document_quad(rgba: &[u8], width: usize, height: usize) -> Quad {
     if width < 16 || height < 16 || rgba.len() < width * height * 4 {
         return Quad::default();
     }
 
-    let max_dim = 160usize;
+    let max_dim = 192usize;
     let scale = (width.max(height) as f32 / max_dim as f32).max(1.0);
-    let dw = ((width as f32 / scale).round() as usize).max(16);
-    let dh = ((height as f32 / scale).round() as usize).max(16);
+    let dw = ((width as f32 / scale).round() as usize).max(24);
+    let dh = ((height as f32 / scale).round() as usize).max(24);
 
     let mut gray = vec![0u8; dw * dh];
     for y in 0..dh {
@@ -71,20 +75,33 @@ pub fn detect_document_quad(rgba: &[u8], width: usize, height: usize) -> Quad {
         }
     }
 
-    // Sobel gradient magnitude
+    // 2x 3x3 Gaussian blur to suppress fine desk/paper text noise
+    let blurred = gaussian_blur_3x3(&gaussian_blur_3x3(&gray, dw, dh), dw, dh);
+
+    // Try Otsu bright-page connected-component segmentation first
+    let otsu = otsu_threshold(&blurred);
+    let mask: Vec<bool> = blurred.iter().map(|&v| v >= otsu).collect();
+    if let Some(quad) = quad_from_largest_component(&mask, dw, dh) {
+        let area = polygon_area(&[quad.tl, quad.tr, quad.br, quad.bl]);
+        if (0.10..=0.94).contains(&area) {
+            return quad;
+        }
+    }
+
+    // Fallback: Sobel gradient magnitude + extreme-corner projection on strong edges
     let mut grad = vec![0u16; dw * dh];
     let mut sum_grad: u64 = 0;
     let mut count: u64 = 0;
     for y in 1..(dh - 1) {
         for x in 1..(dw - 1) {
-            let p00 = gray[(y - 1) * dw + (x - 1)] as i32;
-            let p01 = gray[(y - 1) * dw + x] as i32;
-            let p02 = gray[(y - 1) * dw + (x + 1)] as i32;
-            let p10 = gray[y * dw + (x - 1)] as i32;
-            let p12 = gray[y * dw + (x + 1)] as i32;
-            let p20 = gray[(y + 1) * dw + (x - 1)] as i32;
-            let p21 = gray[(y + 1) * dw + x] as i32;
-            let p22 = gray[(y + 1) * dw + (x + 1)] as i32;
+            let p00 = blurred[(y - 1) * dw + (x - 1)] as i32;
+            let p01 = blurred[(y - 1) * dw + x] as i32;
+            let p02 = blurred[(y - 1) * dw + (x + 1)] as i32;
+            let p10 = blurred[y * dw + (x - 1)] as i32;
+            let p12 = blurred[y * dw + (x + 1)] as i32;
+            let p20 = blurred[(y + 1) * dw + (x - 1)] as i32;
+            let p21 = blurred[(y + 1) * dw + x] as i32;
+            let p22 = blurred[(y + 1) * dw + (x + 1)] as i32;
 
             let gx = -p00 + p02 - 2 * p10 + 2 * p12 - p20 + p22;
             let gy = -p00 - 2 * p01 - p02 + p20 + 2 * p21 + p22;
@@ -100,72 +117,215 @@ pub fn detect_document_quad(rgba: &[u8], width: usize, height: usize) -> Quad {
     }
 
     let mean_grad = (sum_grad / count) as u16;
-    let thresh = (mean_grad * 2).max(48);
-
-    let mut min_sum = i32::MAX;
-    let mut max_sum = i32::MIN;
-    let mut min_diff = i32::MAX;
-    let mut max_diff = i32::MIN;
-
-    let mut tl = (0usize, 0usize);
-    let mut br = (dw - 1, dh - 1);
-    let mut tr = (dw - 1, 0usize);
-    let mut bl = (0usize, dh - 1);
-    let mut strong_edges = 0usize;
-
+    let thresh = (mean_grad * 2).max(40);
+    let mut edge_pts = Vec::new();
     let margin_x = (dw / 40).max(2);
     let margin_y = (dh / 40).max(2);
-
     for y in margin_y..(dh - margin_y) {
         for x in margin_x..(dw - margin_x) {
             if grad[y * dw + x] >= thresh {
-                strong_edges += 1;
-                let xi = x as i32;
-                let yi = y as i32;
-                let s = xi + yi;
-                let d = xi - yi;
-                if s < min_sum {
-                    min_sum = s;
-                    tl = (x, y);
-                }
-                if s > max_sum {
-                    max_sum = s;
-                    br = (x, y);
-                }
-                if d > max_diff {
-                    max_diff = d;
-                    tr = (x, y);
-                }
-                if d < min_diff {
-                    min_diff = d;
-                    bl = (x, y);
-                }
+                edge_pts.push((x as i32, y as i32));
             }
         }
     }
 
-    if strong_edges < 24 {
+    if edge_pts.len() < 24 {
         return Quad::default();
     }
 
-    let to_norm = |pt: (usize, usize)| Point2D {
-        x: (pt.0 as f32 / (dw - 1) as f32).clamp(0.0, 1.0),
-        y: (pt.1 as f32 / (dh - 1) as f32).clamp(0.0, 1.0),
-    };
-
-    let q = Quad {
-        tl: to_norm(tl),
-        tr: to_norm(tr),
-        br: to_norm(br),
-        bl: to_norm(bl),
-    };
-
-    // Sanity check: ensure quad covers a reasonable area (>= 10% of frame)
+    let hull = convex_hull(&edge_pts);
+    let q = quad_from_hull(&hull, dw, dh);
     let area = polygon_area(&[q.tl, q.tr, q.br, q.bl]);
     if area < 0.10 {
         Quad::default()
     } else {
         q
+    }
+}
+
+fn gaussian_blur_3x3(src: &[u8], w: usize, h: usize) -> Vec<u8> {
+    let mut dst = src.to_vec();
+    for y in 1..(h - 1) {
+        for x in 1..(w - 1) {
+            let sum = src[(y - 1) * w + (x - 1)] as u32
+                + 2 * src[(y - 1) * w + x] as u32
+                + src[(y - 1) * w + (x + 1)] as u32
+                + 2 * src[y * w + (x - 1)] as u32
+                + 4 * src[y * w + x] as u32
+                + 2 * src[y * w + (x + 1)] as u32
+                + src[(y + 1) * w + (x - 1)] as u32
+                + 2 * src[(y + 1) * w + x] as u32
+                + src[(y + 1) * w + (x + 1)] as u32;
+            dst[y * w + x] = (sum >> 4) as u8;
+        }
+    }
+    dst
+}
+
+fn otsu_threshold(gray: &[u8]) -> u8 {
+    let mut hist = [0u32; 256];
+    for &v in gray {
+        hist[v as usize] += 1;
+    }
+    let total = gray.len() as f64;
+    let mut sum_all = 0.0f64;
+    for (i, &c) in hist.iter().enumerate() {
+        sum_all += i as f64 * c as f64;
+    }
+    let mut sum_b = 0.0f64;
+    let mut w_b = 0.0f64;
+    let mut max_var = -1.0f64;
+    let mut best_t = 128u8;
+    for (t, &c) in hist.iter().enumerate() {
+        w_b += c as f64;
+        if w_b == 0.0 {
+            continue;
+        }
+        let w_f = total - w_b;
+        if w_f == 0.0 {
+            break;
+        }
+        sum_b += t as f64 * c as f64;
+        let m_b = sum_b / w_b;
+        let m_f = (sum_all - sum_b) / w_f;
+        let var_between = w_b * w_f * (m_b - m_f) * (m_b - m_f);
+        if var_between > max_var {
+            max_var = var_between;
+            best_t = t as u8;
+        }
+    }
+    best_t
+}
+
+fn quad_from_largest_component(mask: &[bool], w: usize, h: usize) -> Option<Quad> {
+    let mut visited = vec![false; w * h];
+    let mut best_comp: Vec<(i32, i32)> = Vec::new();
+    let mut queue = Vec::new();
+
+    for sy in 1..(h - 1) {
+        for sx in 1..(w - 1) {
+            let start = sy * w + sx;
+            if !mask[start] || visited[start] {
+                continue;
+            }
+            visited[start] = true;
+            queue.clear();
+            queue.push((sx, sy));
+            let mut comp_boundary = Vec::new();
+            let mut comp_size = 0usize;
+            let mut head = 0usize;
+
+            while head < queue.len() {
+                let (x, y) = queue[head];
+                head += 1;
+                comp_size += 1;
+                let mut is_boundary = false;
+                for (nx, ny) in [
+                    (x.wrapping_sub(1), y),
+                    (x + 1, y),
+                    (x, y.wrapping_sub(1)),
+                    (x, y + 1),
+                ] {
+                    if nx >= w || ny >= h || !mask[ny * w + nx] {
+                        is_boundary = true;
+                    } else if !visited[ny * w + nx] {
+                        visited[ny * w + nx] = true;
+                        queue.push((nx, ny));
+                    }
+                }
+                if is_boundary {
+                    comp_boundary.push((x as i32, y as i32));
+                }
+            }
+
+            if comp_size > (w * h) / 12 && comp_boundary.len() > best_comp.len() {
+                best_comp = comp_boundary;
+            }
+        }
+    }
+
+    if best_comp.len() < 16 {
+        return None;
+    }
+    let hull = convex_hull(&best_comp);
+    if hull.len() < 4 {
+        return None;
+    }
+    Some(quad_from_hull(&hull, w, h))
+}
+
+fn convex_hull(pts: &[(i32, i32)]) -> Vec<(i32, i32)> {
+    let mut p = pts.to_vec();
+    p.sort_unstable();
+    p.dedup();
+    if p.len() <= 3 {
+        return p;
+    }
+    let cross = |o: (i32, i32), a: (i32, i32), b: (i32, i32)| -> i64 {
+        (a.0 - o.0) as i64 * (b.1 - o.1) as i64 - (a.1 - o.1) as i64 * (b.0 - o.0) as i64
+    };
+    let mut lower = Vec::new();
+    for &pt in &p {
+        while lower.len() >= 2 && cross(lower[lower.len() - 2], lower[lower.len() - 1], pt) <= 0 {
+            lower.pop();
+        }
+        lower.push(pt);
+    }
+    let mut upper = Vec::new();
+    for &pt in p.iter().rev() {
+        while upper.len() >= 2 && cross(upper[upper.len() - 2], upper[upper.len() - 1], pt) <= 0 {
+            upper.pop();
+        }
+        upper.push(pt);
+    }
+    lower.pop();
+    upper.pop();
+    lower.extend(upper);
+    lower
+}
+
+fn quad_from_hull(hull: &[(i32, i32)], w: usize, h: usize) -> Quad {
+    let mut min_sum = i32::MAX;
+    let mut max_sum = i32::MIN;
+    let mut min_diff = i32::MAX;
+    let mut max_diff = i32::MIN;
+
+    let mut tl = (0i32, 0i32);
+    let mut br = (w as i32 - 1, h as i32 - 1);
+    let mut tr = (w as i32 - 1, 0i32);
+    let mut bl = (0i32, h as i32 - 1);
+
+    for &(x, y) in hull {
+        let s = x + y;
+        let d = x - y;
+        if s < min_sum {
+            min_sum = s;
+            tl = (x, y);
+        }
+        if s > max_sum {
+            max_sum = s;
+            br = (x, y);
+        }
+        if d > max_diff {
+            max_diff = d;
+            tr = (x, y);
+        }
+        if d < min_diff {
+            min_diff = d;
+            bl = (x, y);
+        }
+    }
+
+    let to_norm = |pt: (i32, i32)| Point2D {
+        x: (pt.0 as f32 / (w - 1).max(1) as f32).clamp(0.0, 1.0),
+        y: (pt.1 as f32 / (h - 1).max(1) as f32).clamp(0.0, 1.0),
+    };
+
+    Quad {
+        tl: to_norm(tl),
+        tr: to_norm(tr),
+        br: to_norm(br),
+        bl: to_norm(bl),
     }
 }
 
