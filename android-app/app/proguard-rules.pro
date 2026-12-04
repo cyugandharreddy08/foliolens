@@ -2,6 +2,11 @@
 -keep class com.scanforge.ai.rust.RustBridge { *; }
 -keepclassmembers class com.scanforge.ai.rust.RustBridge { *; }
 
+# MediaPipe / AutoValue compile-time annotation processor references
+-dontwarn javax.lang.model.**
+-dontwarn com.google.auto.value.**
+-dontwarn autovalue.shaded.**
+
 # Keep kotlinx.serialization models
 -keepattributes *Annotation*, InnerClasses
 -dontnote kotlinx.serialization.AnnotationsKt

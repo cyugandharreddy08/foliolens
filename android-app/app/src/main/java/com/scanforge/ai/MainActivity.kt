@@ -78,12 +78,6 @@ class MainActivity : ComponentActivity() {
                     otaState = OtaUpdateManager.checkForUpdate()
                 }
 
-                LaunchedEffect(hasStoragePermission) {
-                    if (hasStoragePermission) {
-                        vm.scanDeviceStorageAndSort()
-                    }
-                }
-
                 (otaState as? OtaState.UpdateRequired)?.let { req ->
                     AlertDialog(
                         onDismissRequest = {
@@ -180,6 +174,11 @@ class MainActivity : ComponentActivity() {
                                 PackageManager.PERMISSION_GRANTED
                         }
                     )
+                }
+                LaunchedEffect(hasStoragePermission) {
+                    if (hasStoragePermission) {
+                        vm.scanDeviceStorageAndSort()
+                    }
                 }
                 var showStoragePrompt by remember { mutableStateOf(!hasStoragePermission) }
 
