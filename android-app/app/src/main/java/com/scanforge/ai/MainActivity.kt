@@ -1,6 +1,7 @@
 package com.scanforge.ai
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.graphics.ImageDecoder
 import android.os.Build
@@ -10,7 +11,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -201,6 +206,36 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                val mlKitScannerLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.StartIntentSenderForResult()
+                ) { result ->
+                    if (result.resultCode == Activity.RESULT_OK) {
+                        val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(result.data)
+                        val uris = scanResult?.pages?.map { it.imageUri }.orEmpty()
+                        if (uris.isNotEmpty()) {
+                            vm.ingestExternalPages(uris)
+                        }
+                    }
+                }
+
+                val launchSpecialistScanner: () -> Unit = {
+                    val options = GmsDocumentScannerOptions.Builder()
+                        .setGalleryImportAllowed(true)
+                        .setPageLimit(20)
+                        .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+                        .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+                        .build()
+                    GmsDocumentScanning.getClient(options)
+                        .getStartScanIntent(this@MainActivity)
+                        .addOnSuccessListener { intentSender ->
+                            mlKitScannerLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+                        }
+                        .addOnFailureListener {
+                            // Fallback to built-in Rust CameraX + 4-Corner Adjuster
+                            route = ScreenRoute.SCANNER
+                        }
+                }
+
                 val galleryLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.GetContent()
                 ) { uri ->
@@ -260,7 +295,7 @@ class MainActivity : ComponentActivity() {
                             LibraryScreen(
                                 state = uiState,
                                 viewModel = vm,
-                                onOpenScanner = { route = ScreenRoute.SCANNER },
+                                onOpenScanner = launchSpecialistScanner,
                                 onOpenInsights = { route = ScreenRoute.INSIGHTS },
                                 onImportGallery = {
                                     if (!hasStoragePermission) {

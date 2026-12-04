@@ -3,6 +3,7 @@ package com.scanforge.ai.viewmodel
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.scanforge.ai.ocr.OcrAndPdfHelper
@@ -326,6 +327,66 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
             _selectedDoc.value = null
             _uiState.value = _uiState.value.copy(statusBanner = "Document deleted")
             refreshSearch()
+        }
+    }
+
+    fun ingestExternalPages(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.value = _uiState.value.copy(isProcessing = true)
+            val app = getApplication<Application>()
+            val docId = UUID.randomUUID().toString()
+            val savedPaths = mutableListOf<String>()
+            val ocrBuilder = StringBuilder()
+            var totalBytes = 0L
+
+            uris.forEachIndexed { idx, uri ->
+                runCatching {
+                    app.contentResolver.openInputStream(uri)?.use { stream ->
+                        val bmp = BitmapFactory.decodeStream(stream)
+                        if (bmp != null) {
+                            val pageFile = File(scansDir, "${docId}_p${idx + 1}.png")
+                            FileOutputStream(pageFile).use { fos ->
+                                bmp.compress(Bitmap.CompressFormat.PNG, 95, fos)
+                            }
+                            savedPaths.add(pageFile.absolutePath)
+                            totalBytes += pageFile.length()
+                            val text = OcrAndPdfHelper.recognizeText(bmp)
+                            if (text.isNotBlank()) {
+                                ocrBuilder.appendLine(text)
+                            }
+                            bmp.recycle()
+                        }
+                    }
+                }
+            }
+
+            if (savedPaths.isNotEmpty()) {
+                val ocrText = ocrBuilder.toString().trim()
+                val title = ocrText.lineSequence().firstOrNull { it.isNotBlank() }?.take(42)?.trim()
+                    ?: "Scanned Document"
+                val input = DocumentInput(
+                    id = docId,
+                    title = title,
+                    category = null,
+                    tags = emptyList(),
+                    ocrText = ocrText,
+                    createdAtMs = System.currentTimeMillis(),
+                    pageCount = savedPaths.size,
+                    sizeBytes = totalBytes,
+                    thumbnailPath = savedPaths.first(),
+                    pagePaths = savedPaths
+                )
+                val recordJson = RustBridge.upsertDocument(json.encodeToString(input))
+                val record = runCatching { json.decodeFromString<DocumentRecord>(recordJson) }.getOrNull()
+                _uiState.value = _uiState.value.copy(
+                    isProcessing = false,
+                    statusBanner = record?.let { "ML Kit + Rust indexed '${it.category}' (${it.pageCount}p)" }
+                )
+                refreshSearch()
+            } else {
+                _uiState.value = _uiState.value.copy(isProcessing = false)
+            }
         }
     }
 
