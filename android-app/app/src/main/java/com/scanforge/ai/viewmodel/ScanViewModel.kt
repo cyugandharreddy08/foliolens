@@ -62,6 +62,15 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     private val _pendingScan = MutableStateFlow<PendingScan?>(null)
     val pendingScan: StateFlow<PendingScan?> = _pendingScan.asStateFlow()
 
+    private data class PendingPageData(
+        val bitmap: Bitmap,
+        val fallbackOcr: String = ""
+    )
+
+    private val pendingPageEntries = mutableListOf<PendingPageData>()
+    private val _pendingPages = MutableStateFlow<List<Bitmap>>(emptyList())
+    val pendingPages: StateFlow<List<Bitmap>> = _pendingPages.asStateFlow()
+
     private val _selectedDoc = MutableStateFlow<DocumentRecord?>(null)
     val selectedDoc: StateFlow<DocumentRecord?> = _selectedDoc.asStateFlow()
 
@@ -99,7 +108,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                 st.query,
                 st.selectedCategory,
                 st.sortOrder.id,
-                100
+                1000
             )
             val statsJson = RustBridge.getEngineStats()
             val resp = runCatching { json.decodeFromString<SearchResponse>(respJson) }
@@ -222,53 +231,121 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun addCurrentPageAndScanNext() {
+        val current = _pendingScan.value ?: return
+        val preview = current.previewBitmap ?: return
+        pendingPageEntries.add(PendingPageData(preview, current.fallbackOcr))
+        _pendingPages.value = pendingPageEntries.map { it.bitmap }
+        _pendingScan.value = null
+        _uiState.value = _uiState.value.copy(
+            statusBanner = "Page ${pendingPageEntries.size} added • Scan next page"
+        )
+    }
+
+    fun removePendingPage(index: Int) {
+        if (index in pendingPageEntries.indices) {
+            pendingPageEntries.removeAt(index)
+            _pendingPages.value = pendingPageEntries.map { it.bitmap }
+        }
+    }
+
     fun discardPendingScan() {
         _pendingScan.value = null
     }
 
-    fun commitPendingScan(customTitle: String = "", onDone: (DocumentRecord?) -> Unit = {}) {
-        val pending = _pendingScan.value ?: return
-        val preview = pending.previewBitmap ?: return
+    fun discardPdfSession() {
+        _pendingScan.value = null
+        pendingPageEntries.clear()
+        _pendingPages.value = emptyList()
+    }
+
+    fun commitMultiPagePdf(customTitle: String = "", onDone: (DocumentRecord?) -> Unit = {}) {
+        val current = _pendingScan.value
+        val currentPreview = if (current?.isCornersConfirmed == true) current.previewBitmap else null
+        val pages = buildList {
+            addAll(pendingPageEntries)
+            if (currentPreview != null) {
+                add(PendingPageData(currentPreview, current?.fallbackOcr.orEmpty()))
+            }
+        }
+        if (pages.isEmpty()) return
+
         viewModelScope.launch(Dispatchers.IO) {
-            _uiState.value = _uiState.value.copy(isProcessing = true)
+            _uiState.value = _uiState.value.copy(
+                isProcessing = true,
+                statusBanner = if (pages.size > 1) {
+                    "Saving ${pages.size}-page PDF & running OCR..."
+                } else {
+                    "Running OCR & indexing..."
+                }
+            )
             val docId = UUID.randomUUID().toString()
-            val pageFile = File(scansDir, "${docId}_p1.png")
-            FileOutputStream(pageFile).use { fos ->
-                preview.compress(Bitmap.CompressFormat.PNG, 95, fos)
+            val savedPaths = mutableListOf<String>()
+            val ocrParts = mutableListOf<String>()
+            var totalBytes = 0L
+
+            pages.forEachIndexed { idx, page ->
+                val pageFile = File(scansDir, "${docId}_p${idx + 1}.png")
+                FileOutputStream(pageFile).use { fos ->
+                    page.bitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
+                }
+                savedPaths.add(pageFile.absolutePath)
+                totalBytes += pageFile.length()
+
+                val mlKitText = OcrAndPdfHelper.recognizeText(page.bitmap)
+                val pageOcr = mlKitText.ifBlank { page.fallbackOcr }.trim()
+                if (pageOcr.isNotEmpty()) {
+                    ocrParts.add(pageOcr)
+                }
             }
 
-            val mlKitText = OcrAndPdfHelper.recognizeText(preview)
-            val ocrText = mlKitText.ifBlank { pending.fallbackOcr }
+            val combinedOcr = ocrParts.joinToString("\n\n")
             val inferredTitle = customTitle.trim().ifEmpty {
-                ocrText.lineSequence().firstOrNull { it.isNotBlank() }?.take(42)?.trim()
+                combinedOcr.lineSequence().firstOrNull { it.isNotBlank() }?.take(42)?.trim()
                     ?: "Scanned Document"
             }
+
+            // Export a multi-page PDF artifact for the committed session
+            OcrAndPdfHelper.exportPdf(getApplication(), inferredTitle, savedPaths)
 
             val input = DocumentInput(
                 id = docId,
                 title = inferredTitle,
                 category = null,
                 tags = emptyList(),
-                ocrText = ocrText,
+                ocrText = combinedOcr,
                 createdAtMs = System.currentTimeMillis(),
-                pageCount = 1,
-                sizeBytes = pageFile.length(),
-                thumbnailPath = pageFile.absolutePath,
-                pagePaths = listOf(pageFile.absolutePath)
+                pageCount = savedPaths.size,
+                sizeBytes = totalBytes,
+                thumbnailPath = savedPaths.first(),
+                pagePaths = savedPaths
             )
-            RustBridge.upsertDocument(json.encodeToString(input))
+            val upsertJson = RustBridge.upsertDocument(json.encodeToString(input))
+            val savedRecord = runCatching {
+                json.decodeFromString<DocumentRecord>(upsertJson)
+            }.getOrNull()
             RustBridge.autoDiscoverCategories()
 
+            pendingPageEntries.clear()
+            _pendingPages.value = emptyList()
             _pendingScan.value = null
             _uiState.value = _uiState.value.copy(
                 isProcessing = false,
-                statusBanner = "Scanned & dynamically categorized"
+                statusBanner = if (savedPaths.size > 1) {
+                    "Saved ${savedPaths.size}-page PDF & categorized"
+                } else {
+                    "Scanned & dynamically categorized"
+                }
             )
             refreshSearch()
             withContext(Dispatchers.Main) {
-                onDone(null)
+                onDone(savedRecord)
             }
         }
+    }
+
+    fun commitPendingScan(customTitle: String = "", onDone: (DocumentRecord?) -> Unit = {}) {
+        commitMultiPagePdf(customTitle, onDone)
     }
 
     fun runQuickSampleScan(onDone: (DocumentRecord?) -> Unit = {}) {
@@ -394,60 +471,77 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Automatically scans device storage images after storage permission is granted,
+     * Automatically scans the ENTIRE device storage (images + PDFs) after storage permission is granted,
      * runs ML Kit OCR + Pretrained Universal Sentence Encoder classification,
+     * skips already-indexed IDs for fast re-scans, emits live progress,
      * and indexes + sorts all readable documents in the Rust engine.
      */
-    fun scanDeviceStorageAndSort(maxItems: Int = 25) {
-        if (hasAutoScannedStorage) return
+    fun scanDeviceStorageAndSort(maxItems: Int = Int.MAX_VALUE, forceRescan: Boolean = false) {
+        if (hasAutoScannedStorage && !forceRescan) return
         hasAutoScannedStorage = true
         viewModelScope.launch(Dispatchers.IO) {
             val app = getApplication<Application>()
             _uiState.value = _uiState.value.copy(
                 isProcessing = true,
-                statusBanner = "Reading & auto-sorting device documents..."
+                statusBanner = "Scanning device storage (images & PDFs)..."
             )
-            val projection = arrayOf(
+
+            val existingIds = runCatching {
+                val respJson = RustBridge.searchDocuments("", "All", SortOrder.DATE_DESC.id, 100_000)
+                json.decodeFromString<SearchResponse>(respJson).hits.map { it.doc.id }.toSet()
+            }.getOrDefault(emptySet())
+
+            var indexedCount = 0
+            var skippedCount = 0
+            var checked = 0
+
+            // 1. Scan all device images via MediaStore.Images
+            val imgProjection = arrayOf(
                 MediaStore.Images.Media._ID,
                 MediaStore.Images.Media.DISPLAY_NAME,
                 MediaStore.Images.Media.DATE_ADDED,
                 MediaStore.Images.Media.SIZE
             )
-            val sortOrder = "${MediaStore.Images.Media.DATE_ADDED} DESC"
-            var indexedCount = 0
+            val imgSort = "${MediaStore.Images.Media.DATE_ADDED} DESC"
 
             runCatching {
                 app.contentResolver.query(
                     MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                    projection,
+                    imgProjection,
                     null,
                     null,
-                    sortOrder
+                    imgSort
                 )?.use { cursor ->
                     val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
                     val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
                     val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
                     val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
+                    val totalImages = cursor.count
 
-                    var checked = 0
                     while (cursor.moveToNext() && checked < maxItems) {
                         checked++
                         val mediaId = cursor.getLong(idCol)
+                        val docId = "media_$mediaId"
+                        if (docId in existingIds) {
+                            skippedCount++
+                            continue
+                        }
+
+                        if (checked == 1 || checked % 5 == 0) {
+                            _uiState.value = _uiState.value.copy(
+                                statusBanner = "Scanning images ($checked/$totalImages) • $indexedCount indexed"
+                            )
+                        }
+
                         val displayName = cursor.getString(nameCol) ?: "Doc_$mediaId"
                         val dateSec = cursor.getLong(dateCol)
                         val sizeBytes = cursor.getLong(sizeCol)
-                        val docId = "media_$mediaId"
-
                         val uri = ContentUris.withAppendedId(
                             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                             mediaId
                         )
 
-                        val bmp = app.contentResolver.openInputStream(uri)?.use { stream ->
-                            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-                            BitmapFactory.decodeStream(stream, null, opts)
-                        } ?: continue
-
+                        val bmp = decodeSampledBitmap(app, uri, maxDim = 1600) ?: continue
                         val ocrText = OcrAndPdfHelper.recognizeText(bmp)
                         if (ocrText.length >= 12) {
                             val pageFile = File(scansDir, "${docId}_p1.png")
@@ -470,27 +564,138 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                             )
                             RustBridge.upsertDocument(json.encodeToString(input))
                             indexedCount++
+                            if (indexedCount % 10 == 0) {
+                                refreshSearch()
+                            }
                         }
                         bmp.recycle()
                     }
                 }
             }
 
+            // 2. Scan all device PDFs via MediaStore.Files
+            val pdfProjection = arrayOf(
+                MediaStore.Files.FileColumns._ID,
+                MediaStore.Files.FileColumns.DISPLAY_NAME,
+                MediaStore.Files.FileColumns.DATE_ADDED,
+                MediaStore.Files.FileColumns.SIZE
+            )
+            val pdfSelection = "${MediaStore.Files.FileColumns.MIME_TYPE} = ?"
+            val pdfSelectionArgs = arrayOf("application/pdf")
+            val pdfSort = "${MediaStore.Files.FileColumns.DATE_ADDED} DESC"
+            val filesUri = MediaStore.Files.getContentUri("external")
+
+            runCatching {
+                app.contentResolver.query(
+                    filesUri,
+                    pdfProjection,
+                    pdfSelection,
+                    pdfSelectionArgs,
+                    pdfSort
+                )?.use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
+                    val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
+                    val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATE_ADDED)
+                    val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.SIZE)
+                    val totalPdfs = cursor.count
+                    var pdfChecked = 0
+
+                    while (cursor.moveToNext() && checked < maxItems) {
+                        checked++
+                        pdfChecked++
+                        val mediaId = cursor.getLong(idCol)
+                        val docId = "pdf_$mediaId"
+                        if (docId in existingIds) {
+                            skippedCount++
+                            continue
+                        }
+
+                        _uiState.value = _uiState.value.copy(
+                            statusBanner = "Scanning PDFs ($pdfChecked/$totalPdfs) • $indexedCount indexed"
+                        )
+
+                        val displayName = cursor.getString(nameCol) ?: "Document_$mediaId.pdf"
+                        val dateSec = cursor.getLong(dateCol)
+                        val sizeBytes = cursor.getLong(sizeCol)
+                        val uri = ContentUris.withAppendedId(filesUri, mediaId)
+
+                        val rendered = OcrAndPdfHelper.renderPdfFirstPageWithCount(app, uri) ?: continue
+                        val (bmp, pdfPageCount) = rendered
+                        val ocrText = OcrAndPdfHelper.recognizeText(bmp)
+                        val cleanTitle = displayName.substringBeforeLast('.').ifBlank { displayName }
+                        val effectiveOcr = ocrText.ifBlank { cleanTitle }
+
+                        val pageFile = File(scansDir, "${docId}_p1.png")
+                        if (!pageFile.exists()) {
+                            FileOutputStream(pageFile).use { fos ->
+                                bmp.compress(Bitmap.CompressFormat.PNG, 90, fos)
+                            }
+                        }
+                        bmp.recycle()
+
+                        val input = DocumentInput(
+                            id = docId,
+                            title = cleanTitle,
+                            category = null,
+                            tags = listOf("pdf"),
+                            ocrText = effectiveOcr,
+                            createdAtMs = if (dateSec > 0) dateSec * 1000L else System.currentTimeMillis(),
+                            pageCount = pdfPageCount.coerceAtLeast(1),
+                            sizeBytes = sizeBytes.coerceAtLeast(pageFile.length()),
+                            thumbnailPath = pageFile.absolutePath,
+                            pagePaths = listOf(pageFile.absolutePath)
+                        )
+                        RustBridge.upsertDocument(json.encodeToString(input))
+                        indexedCount++
+                        if (indexedCount % 10 == 0) {
+                            refreshSearch()
+                        }
+                    }
+                }
+            }
+
             if (indexedCount > 0) {
+                _uiState.value = _uiState.value.copy(
+                    statusBanner = "Discovering categories for $indexedCount new documents..."
+                )
                 RustBridge.autoDiscoverCategories()
             }
 
             _uiState.value = _uiState.value.copy(
                 isProcessing = false,
-                statusBanner = if (indexedCount > 0) {
-                    "Auto-read & dynamically categorized $indexedCount documents"
-                } else {
-                    "Storage connected • Ready to scan & sort"
+                statusBanner = when {
+                    indexedCount > 0 && skippedCount > 0 ->
+                        "Indexed & categorized $indexedCount new ($skippedCount already indexed)"
+                    indexedCount > 0 ->
+                        "Auto-read & dynamically categorized $indexedCount documents"
+                    skippedCount > 0 ->
+                        "Storage up to date ($skippedCount documents indexed)"
+                    else ->
+                        "Storage connected • Ready to scan & sort"
                 }
             )
             refreshSearch()
         }
     }
+
+    private fun decodeSampledBitmap(app: Application, uri: Uri, maxDim: Int): Bitmap? = runCatching {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        app.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, boundsOpts)
+        }
+        val w = boundsOpts.outWidth
+        val h = boundsOpts.outHeight
+        if (w <= 0 || h <= 0) return@runCatching null
+
+        var sampleSize = 1
+        while ((w / sampleSize) > maxDim || (h / sampleSize) > maxDim) {
+            sampleSize *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        app.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        }
+    }.getOrNull()
 
     fun loadBitmap(path: String): Bitmap? = runCatching {
         BitmapFactory.decodeFile(path)

@@ -1,8 +1,8 @@
 {
-  "latestVersionCode": 2,
-  "latestVersionName": "1.1.0",
-  "minSupportedVersionCode": 2,
+  "latestVersionCode": 3,
+  "latestVersionName": "1.2.0",
+  "minSupportedVersionCode": 3,
   "forceUpdate": true,
   "apkUrl": "https://github.com/cyugandharreddy08/foliolens/releases/latest/download/foliolens-release.apk",
-  "releaseNotes": "v1.1.0: Dynamic category discovery from your actual files + ultra-lightweight ~3MB forced OTA update!"
+  "releaseNotes": "v1.2.0: Full-storage document indexing (images + PDFs), multi-page PDF '+' scanner filmstrip, and Obsidian Glassmorphic UI + Prism Logo redesign."
 }

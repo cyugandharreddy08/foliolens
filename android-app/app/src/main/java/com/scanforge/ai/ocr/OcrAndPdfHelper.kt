@@ -7,6 +7,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -56,6 +58,36 @@ object OcrAndPdfHelper {
             pdf.close()
         }
     }
+
+    /**
+     * Renders page 1 of a PDF [uri] via [PdfRenderer] on a white background for OCR & thumbnailing.
+     * Returns a pair of (rendered Bitmap, total pageCount), or null if unreadable/encrypted.
+     */
+    fun renderPdfFirstPageWithCount(
+        context: Context,
+        uri: Uri,
+        maxDim: Int = 1400
+    ): Pair<Bitmap, Int>? = runCatching {
+        context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+            PdfRenderer(pfd).use { renderer ->
+                val totalPages = renderer.pageCount
+                if (totalPages <= 0) return@use null
+                renderer.openPage(0).use { page ->
+                    val maxSide = maxOf(page.width, page.height).coerceAtLeast(1)
+                    val scale = (maxDim.toFloat() / maxSide.toFloat()).coerceIn(0.5f, 2.5f)
+                    val targetW = (page.width * scale).toInt().coerceAtLeast(1)
+                    val targetH = (page.height * scale).toInt().coerceAtLeast(1)
+                    val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                    bmp.eraseColor(Color.WHITE)
+                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    bmp to totalPages
+                }
+            }
+        }
+    }.getOrNull()
+
+    fun renderPdfFirstPage(context: Context, uri: Uri, maxDim: Int = 1400): Bitmap? =
+        renderPdfFirstPageWithCount(context, uri, maxDim)?.first
 
     /**
      * Generates a synthetic realistic document bitmap for instant offline/emulator testing

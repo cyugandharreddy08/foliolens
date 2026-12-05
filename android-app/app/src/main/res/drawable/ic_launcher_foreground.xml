@@ -1,44 +1,202 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Precision Scanner Corner Brackets -->
+    <!-- Outer Geometric Aperture Octagon Frame (within 21..87 safe zone) -->
     <path
-        android:strokeColor="#2DD4BF"
-        android:strokeWidth="3.2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M24,34 L24,24 L34,24 M74,24 L84,24 L84,34 M84,74 L84,84 L74,84 M34,84 L24,84 L24,74" />
+        android:pathData="M41,25 L67,25 L83,41 L83,67 L67,83 L41,83 L25,67 L25,41 Z"
+        android:strokeWidth="1.4"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="25"
+                android:startY="25"
+                android:endX="83"
+                android:endY="83"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#9900F5D4" />
+                <item android:offset="0.5" android:color="#9938BDF8" />
+                <item android:offset="1.0" android:color="#99A855F7" />
+            </gradient>
+        </aapt:attr>
+    </path>
 
-    <!-- Document Sheet -->
+    <!-- Precision Aperture Corner Brackets -->
     <path
-        android:fillColor="#F8FAFC"
-        android:pathData="M34,30 L64,30 L74,40 L74,78 L34,78 Z" />
-
-    <!-- Folded Corner -->
-    <path
-        android:fillColor="#94A3B8"
-        android:pathData="M64,30 L64,40 L74,40 Z" />
-
-    <!-- Text Lines -->
-    <path
-        android:strokeColor="#334155"
+        android:pathData="M28,38 L28,30 Q28,28 30,28 L38,28 M70,28 L78,28 Q80,28 80,30 L80,38 M80,70 L80,78 Q80,80 78,80 L70,80 M38,80 L30,80 Q28,80 28,78 L28,70"
         android:strokeWidth="2.4"
         android:strokeLineCap="round"
-        android:pathData="M41,47 L63,47 M41,55 L67,55 M41,63 L59,63" />
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="28"
+                android:startY="28"
+                android:endX="80"
+                android:endY="80"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FF00F5D4" />
+                <item android:offset="0.5" android:color="#FF38BDF8" />
+                <item android:offset="1.0" android:color="#FFA855F7" />
+            </gradient>
+        </aapt:attr>
+    </path>
 
-    <!-- Glowing Laser Scan Beam -->
+    <!-- Back Glass Folio Layer (Offset depth card) -->
     <path
-        android:strokeColor="#38BDF8"
-        android:strokeWidth="3.0"
+        android:pathData="M43,31 L65,31 L73,39 L73,68 Q73,70 71,70 L43,70 Q41,70 41,68 L41,33 Q41,31 43,31 Z"
+        android:fillColor="#2238BDF8"
+        android:strokeWidth="1.0"
+        android:strokeColor="#5538BDF8" />
+
+    <!-- Front Frosted Obsidian Glass Folio -->
+    <path
+        android:pathData="M37,35 L58,35 L68,45 L68,72 Q68,74 66,74 L39,74 Q37,74 37,72 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="37"
+                android:startY="35"
+                android:endX="68"
+                android:endY="74"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#EB111C2E" />
+                <item android:offset="0.6" android:color="#E00B1322" />
+                <item android:offset="1.0" android:color="#EB16122B" />
+            </gradient>
+        </aapt:attr>
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="37"
+                android:startY="35"
+                android:endX="68"
+                android:endY="74"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FF00F5D4" />
+                <item android:offset="0.55" android:color="#FF38BDF8" />
+                <item android:offset="1.0" android:color="#FFA855F7" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Front Folio Luminous Rim (explicit strokeWidth via separate path for crispness) -->
+    <path
+        android:pathData="M37,35 L58,35 L68,45 L68,72 Q68,74 66,74 L39,74 Q37,74 37,72 Z"
+        android:strokeWidth="1.6"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="37"
+                android:startY="35"
+                android:endX="68"
+                android:endY="74"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FF00F5D4" />
+                <item android:offset="0.5" android:color="#FF38BDF8" />
+                <item android:offset="1.0" android:color="#FFA855F7" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Glass Folded Corner Facet -->
+    <path
+        android:pathData="M58,35 L58,43 Q58,45 60,45 L68,45 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="58"
+                android:startY="35"
+                android:endX="68"
+                android:endY="45"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#AA00F5D4" />
+                <item android:offset="1.0" android:color="#AA38BDF8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle Document Micro-Lines -->
+    <path
+        android:pathData="M43,45 L53,45 M43,50 L50,50 M43,66 L61,66"
+        android:strokeWidth="1.5"
         android:strokeLineCap="round"
-        android:pathData="M28,58 L80,58" />
+        android:strokeColor="#4D94A3B8" />
 
-    <!-- AI Sparkle Node -->
+    <!-- Central Geometric Prism / Aperture Diamond -->
     <path
-        android:fillColor="#2DD4BF"
-        android:pathData="M70,66 L72,70 L76,72 L72,74 L70,78 L68,74 L64,72 L68,70 Z" />
+        android:pathData="M53,47 L63,56 L53,65 L43,56 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="43"
+                android:startY="47"
+                android:endX="63"
+                android:endY="65"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#4000F5D4" />
+                <item android:offset="0.5" android:color="#5538BDF8" />
+                <item android:offset="1.0" android:color="#45A855F7" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M53,47 L63,56 L53,65 L43,56 Z"
+        android:strokeWidth="1.5"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="43"
+                android:startY="47"
+                android:endX="63"
+                android:endY="65"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FF00F5D4" />
+                <item android:offset="0.5" android:color="#FF38BDF8" />
+                <item android:offset="1.0" android:color="#FFA855F7" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Prism Inner Facet Cross & Refracted Laser Scan Beam -->
+    <path
+        android:pathData="M31,56 L77,56"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="31"
+                android:startY="56"
+                android:endX="77"
+                android:endY="56"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#0000F5D4" />
+                <item android:offset="0.22" android:color="#9900F5D4" />
+                <item android:offset="0.5" android:color="#CC38BDF8" />
+                <item android:offset="0.78" android:color="#99A855F7" />
+                <item android:offset="1.0" android:color="#00A855F7" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M34,56 L74,56"
+        android:strokeWidth="1.2"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="34"
+                android:startY="56"
+                android:endX="74"
+                android:endY="56"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#3300F5D4" />
+                <item android:offset="0.5" android:color="#FFFFFFFF" />
+                <item android:offset="1.0" android:color="#33A855F7" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Central Optical Lens Core Glint -->
+    <path
+        android:pathData="M53,53.2 L55.8,56 L53,58.8 L50.2,56 Z"
+        android:fillColor="#FFFFFFFF" />
 </vector>

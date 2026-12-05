@@ -1,13 +1,83 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- Deep Obsidian Backdrop -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="0"
+                android:startY="0"
+                android:endX="108"
+                android:endY="108"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FF070B12" />
+                <item android:offset="0.55" android:color="#FF0A101C" />
+                <item android:offset="1.0" android:color="#FF060910" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Primary Radial Aurora Glow (Cyber Mint -> Electric Azure -> Transparent) -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="54"
+                android:centerY="52"
+                android:gradientRadius="62"
+                android:type="radial">
+                <item android:offset="0.0" android:color="#4000F5D4" />
+                <item android:offset="0.45" android:color="#2638BDF8" />
+                <item android:offset="0.78" android:color="#14A855F7" />
+                <item android:offset="1.0" android:color="#00070B12" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Upper-Left Aurora Violet Accent Wash -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="24"
+                android:centerY="24"
+                android:gradientRadius="52"
+                android:type="radial">
+                <item android:offset="0.0" android:color="#28A855F7" />
+                <item android:offset="1.0" android:color="#00070B12" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Lower-Right Cyber Mint Accent Wash -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="84"
+                android:centerY="84"
+                android:gradientRadius="48"
+                android:type="radial">
+                <item android:offset="0.0" android:color="#2400F5D4" />
+                <item android:offset="1.0" android:color="#00070B12" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle Optical Calibration Rings -->
     <path
-        android:fillColor="#0B131E"
-        android:pathData="M0,0h108v108h-108z" />
+        android:pathData="M54,14 A40,40 0 1,0 54,94 A40,40 0 1,0 54,14 Z"
+        android:strokeWidth="0.6"
+        android:strokeColor="#1838BDF8" />
     <path
-        android:fillColor="#112233"
-        android:pathData="M0,0 L108,0 L108,58 Q54,84 0,58 Z" />
+        android:pathData="M54,22 A32,32 0 1,0 54,86 A32,32 0 1,0 54,22 Z"
+        android:strokeWidth="0.5"
+        android:strokeColor="#1400F5D4" />
+
+    <!-- Diagonal Prism Light Sweep -->
+    <path
+        android:pathData="M-10,74 L74,-10 L92,-10 L-10,92 Z"
+        android:fillColor="#08FFFFFF" />
 </vector>
