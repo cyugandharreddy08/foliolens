@@ -11,20 +11,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 object FolioColors {
-    val ObsidianBg = Color(0xFF070B12)
-    val ObsidianSurface = Color(0xFF0C121E)
-    val ObsidianCard = Color(0xFF0F172A)
-    val ObsidianCardElevated = Color(0xFF162033)
-    val GlassBorder = Color(0xFF1E293B)
-    val GlassBorderBright = Color(0xFF334155)
+    val ObsidianBg = Color(0xFF05080F)
+    val ObsidianSurface = Color(0xFF0A111E)
+    val ObsidianCard = Color(0xFF0E182B)
+    val ObsidianCardElevated = Color(0xFF172640)
+    val GlassBorder = Color(0xFF23324D)
+    val GlassBorderBright = Color(0xFF3E5275)
 
     val CyberMint = Color(0xFF00F5D4)
     val ElectricAzure = Color(0xFF38BDF8)
     val AuroraViolet = Color(0xFFA855F7)
 
-    val TextPrimary = Color(0xFFF1F5F9)
-    val TextSecondary = Color(0xFF94A3B8)
-    val TextMuted = Color(0xFF64748B)
+    val TextPrimary = Color(0xFFF8FAFC)
+    val TextSecondary = Color(0xFFA3B3C9)
+    val TextMuted = Color(0xFF6B7D99)
 }
 
 object FolioBrushes {
@@ -43,18 +43,36 @@ object FolioBrushes {
         )
     )
 
+    // True translucent frosted glass fill allowing ambient aurora orbs to glow through
     val GlassCardFill = Brush.verticalGradient(
         colors = listOf(
-            FolioColors.ObsidianCardElevated.copy(alpha = 0.72f),
-            FolioColors.ObsidianCard.copy(alpha = 0.88f)
+            Color(0xFF1A2942).copy(alpha = 0.52f),
+            Color(0xFF0B1322).copy(alpha = 0.68f)
+        )
+    )
+
+    val GlassPillFill = Brush.verticalGradient(
+        colors = listOf(
+            Color(0xFF1E304D).copy(alpha = 0.48f),
+            Color(0xFF0E1729).copy(alpha = 0.62f)
+        )
+    )
+
+    // Top-left specular light catch fading into subtle aurora rim
+    val GlassSpecularBorder = Brush.linearGradient(
+        colors = listOf(
+            Color.White.copy(alpha = 0.30f),
+            FolioColors.CyberMint.copy(alpha = 0.24f),
+            FolioColors.ElectricAzure.copy(alpha = 0.18f),
+            Color.White.copy(alpha = 0.06f)
         )
     )
 
     val SubtleAuroraBorder = Brush.linearGradient(
         colors = listOf(
-            FolioColors.CyberMint.copy(alpha = 0.42f),
-            FolioColors.ElectricAzure.copy(alpha = 0.28f),
-            FolioColors.AuroraViolet.copy(alpha = 0.36f)
+            FolioColors.CyberMint.copy(alpha = 0.40f),
+            FolioColors.ElectricAzure.copy(alpha = 0.26f),
+            FolioColors.AuroraViolet.copy(alpha = 0.34f)
         )
     )
 }

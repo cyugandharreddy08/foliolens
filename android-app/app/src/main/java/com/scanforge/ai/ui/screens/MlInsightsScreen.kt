@@ -31,6 +31,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.scanforge.ai.ui.components.AmbientAuroraBackdrop
+import com.scanforge.ai.ui.components.GlassSurface
 import com.scanforge.ai.ui.theme.FolioBrushes
 import com.scanforge.ai.ui.theme.FolioColors
 import com.scanforge.ai.viewmodel.LibraryUiState
@@ -43,29 +45,7 @@ fun MlInsightsScreen(
 ) {
     val totalDocs = state.stats.totalDocs.coerceAtLeast(1)
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(FolioColors.ObsidianBg)
-    ) {
-        // Subtle radial aurora wash
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(240.dp)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            FolioColors.ElectricAzure.copy(alpha = 0.11f),
-                            FolioColors.AuroraViolet.copy(alpha = 0.07f),
-                            Color.Transparent
-                        ),
-                        center = Offset(520f, 60f),
-                        radius = 650f
-                    )
-                )
-        )
-
+    AmbientAuroraBackdrop {
         Scaffold(
             containerColor = Color.Transparent,
             topBar = {
@@ -90,16 +70,19 @@ fun MlInsightsScreen(
                         }
                     },
                     navigationIcon = {
-                        Surface(
+                        GlassSurface(
                             onClick = onBack,
-                            shape = RoundedCornerShape(12.dp),
-                            color = FolioColors.ObsidianCard.copy(alpha = 0.85f),
-                            border = BorderStroke(1.dp, FolioColors.GlassBorderBright.copy(alpha = 0.6f)),
+                            shape = RoundedCornerShape(13.dp),
+                            borderBrush = FolioBrushes.GlassSpecularBorder,
+                            fillBrush = FolioBrushes.GlassPillFill,
                             modifier = Modifier
                                 .padding(start = 8.dp, end = 4.dp)
                                 .size(38.dp)
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = "Back",
@@ -164,14 +147,12 @@ fun MlInsightsScreen(
                 }
 
                 // Explicit User Feedback Banner Card
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(FolioBrushes.GlassCardFill)
-                        .border(1.dp, FolioBrushes.SubtleAuroraBorder, RoundedCornerShape(18.dp))
-                        .padding(16.dp)
+                GlassSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    borderBrush = FolioBrushes.GlassSpecularBorder
                 ) {
+                    Box(modifier = Modifier.padding(16.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -221,19 +202,20 @@ fun MlInsightsScreen(
                                 color = FolioColors.CyberMint
                             )
                         }
+                        }
                     }
                 }
 
                 // Learned Category Distribution Card
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(FolioBrushes.GlassCardFill)
-                        .border(1.dp, FolioBrushes.SubtleAuroraBorder, RoundedCornerShape(20.dp))
-                        .padding(18.dp)
+                GlassSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    borderBrush = FolioBrushes.GlassSpecularBorder
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -342,14 +324,15 @@ private fun TelemetryTile(
     modifier: Modifier = Modifier,
     subtitle: String? = null
 ) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(FolioBrushes.GlassCardFill)
-            .border(1.dp, FolioBrushes.SubtleAuroraBorder, RoundedCornerShape(18.dp))
-            .padding(14.dp)
+    GlassSurface(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        borderBrush = FolioBrushes.GlassSpecularBorder
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

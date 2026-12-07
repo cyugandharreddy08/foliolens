@@ -44,6 +44,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scanforge.ai.rust.DocumentRecord
+import com.scanforge.ai.ui.components.AmbientAuroraBackdrop
+import com.scanforge.ai.ui.components.GlassSurface
+import com.scanforge.ai.ui.theme.FolioBrushes
 import com.scanforge.ai.viewmodel.ScanViewModel
 
 private val ObsidianCanvas = Color(0xFF070B12)
@@ -89,14 +92,15 @@ fun DocumentDetailScreen(
         )
     )
 
-    Scaffold(
-        containerColor = ObsidianCanvas,
-        topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = ObsidianCanvas.copy(alpha = 0.92f),
-                    titleContentColor = TextPrimary
-                ),
+    AmbientAuroraBackdrop {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        titleContentColor = TextPrimary
+                    ),
                 title = {
                     Column {
                         Text(
@@ -145,15 +149,6 @@ fun DocumentDetailScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            ObsidianCanvas,
-                            Color(0xFF0A1220),
-                            ObsidianCanvas
-                        )
-                    )
-                )
                 .padding(padding)
         ) {
             AnimatedVisibility(
@@ -171,10 +166,9 @@ fun DocumentDetailScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     // Document Page Preview Card
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = ObsidianCard.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, glassBorderBrush),
+                    GlassSurface(
+                        shape = RoundedCornerShape(22.dp),
+                        borderBrush = FolioBrushes.GlassSpecularBorder,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -305,10 +299,9 @@ fun DocumentDetailScreen(
                     }
 
                     // Local ML Feedback Card
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = ObsidianCard.copy(alpha = 0.86f),
-                        border = BorderStroke(1.dp, glassBorderBrush),
+                    GlassSurface(
+                        shape = RoundedCornerShape(22.dp),
+                        borderBrush = FolioBrushes.GlassSpecularBorder,
                         modifier = Modifier
                             .fillMaxWidth()
                             .animateContentSize()
@@ -429,10 +422,9 @@ fun DocumentDetailScreen(
                         doc.entities.emails.isNotEmpty() || doc.entities.ids.isNotEmpty() ||
                         doc.entities.phones.isNotEmpty()
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = ObsidianCard.copy(alpha = 0.82f),
-                            border = BorderStroke(1.dp, glassBorderBrush),
+                        GlassSurface(
+                            shape = RoundedCornerShape(22.dp),
+                            borderBrush = FolioBrushes.GlassSpecularBorder,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -455,10 +447,9 @@ fun DocumentDetailScreen(
                     }
 
                     // OCR Text
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = ObsidianCard.copy(alpha = 0.82f),
-                        border = BorderStroke(1.dp, glassBorderBrush),
+                    GlassSurface(
+                        shape = RoundedCornerShape(22.dp),
+                        borderBrush = FolioBrushes.GlassSpecularBorder,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -523,6 +514,7 @@ fun DocumentDetailScreen(
             }
         }
     }
+}
 }
 
 @Composable

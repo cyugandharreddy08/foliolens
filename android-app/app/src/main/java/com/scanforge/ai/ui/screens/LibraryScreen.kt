@@ -35,14 +35,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,6 +46,9 @@ import androidx.compose.ui.unit.sp
 import com.scanforge.ai.rust.DocumentRecord
 import com.scanforge.ai.rust.SearchHit
 import com.scanforge.ai.rust.SortOrder
+import com.scanforge.ai.ui.components.AmbientAuroraBackdrop
+import com.scanforge.ai.ui.components.FolioLogoMark
+import com.scanforge.ai.ui.components.GlassSurface
 import com.scanforge.ai.ui.theme.FolioBrushes
 import com.scanforge.ai.ui.theme.FolioColors
 import com.scanforge.ai.viewmodel.LibraryUiState
@@ -99,30 +97,7 @@ fun LibraryScreen(
 
     var isSearchFocused by remember { mutableStateOf(false) }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(FolioColors.ObsidianBg)
-    ) {
-        // Subtle atmospheric aurora glow behind header
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(260.dp)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            FolioColors.CyberMint.copy(alpha = 0.10f),
-                            FolioColors.ElectricAzure.copy(alpha = 0.06f),
-                            FolioColors.AuroraViolet.copy(alpha = 0.04f),
-                            Color.Transparent
-                        ),
-                        center = Offset(220f, 80f),
-                        radius = 700f
-                    )
-                )
-        )
-
+    AmbientAuroraBackdrop {
         Scaffold(
             containerColor = Color.Transparent,
             topBar = {
@@ -186,17 +161,20 @@ fun LibraryScreen(
                 )
             },
             floatingActionButton = {
-                Surface(
-                    onClick = onOpenScanner,
-                    shape = RoundedCornerShape(20.dp),
-                    color = Color.Transparent,
-                    shadowElevation = 12.dp,
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
+                GlassSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    borderBrush = FolioBrushes.AuroraSpectrum,
+                    borderWidth = 1.2.dp,
+                    fillBrush = Brush.horizontalGradient(
+                        listOf(
+                            FolioColors.CyberMint.copy(alpha = 0.92f),
+                            FolioColors.ElectricAzure.copy(alpha = 0.92f)
+                        )
+                    ),
+                    onClick = onOpenScanner
                 ) {
                     Row(
-                        modifier = Modifier
-                            .background(FolioBrushes.MintAzure)
-                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -207,7 +185,7 @@ fun LibraryScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "Scan",
+                            "Scan PDF",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = FolioColors.ObsidianBg
@@ -287,12 +265,11 @@ fun LibraryScreen(
                     FolioBrushes.SubtleAuroraBorder
                 }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(FolioColors.ObsidianCard.copy(alpha = 0.88f))
-                        .border(1.dp, searchBorderBrush, RoundedCornerShape(22.dp))
+                GlassSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    borderBrush = searchBorderBrush,
+                    fillBrush = FolioBrushes.GlassPillFill
                 ) {
                     TextField(
                         value = state.query,
@@ -455,66 +432,17 @@ fun LibraryScreen(
 
 @Composable
 private fun FolioPrismEmblem(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(FolioColors.ObsidianCard)
-            .border(1.2.dp, FolioBrushes.AuroraSpectrum, RoundedCornerShape(12.dp)),
-        contentAlignment = Alignment.Center
+    GlassSurface(
+        modifier = modifier,
+        shape = RoundedCornerShape(13.dp),
+        borderBrush = FolioBrushes.AuroraSpectrum,
+        borderWidth = 1.1.dp
     ) {
-        Canvas(modifier = Modifier.fillMaxSize().padding(7.dp)) {
-            val w = size.width
-            val h = size.height
-            val cx = w / 2f
-            val cy = h / 2f
-
-            // Glass folio outline
-            val folioPath = Path().apply {
-                moveTo(w * 0.18f, h * 0.14f)
-                lineTo(w * 0.68f, h * 0.14f)
-                lineTo(w * 0.86f, h * 0.32f)
-                lineTo(w * 0.86f, h * 0.88f)
-                lineTo(w * 0.18f, h * 0.88f)
-                close()
-            }
-            drawPath(
-                path = folioPath,
-                brush = Brush.linearGradient(
-                    listOf(
-                        FolioColors.CyberMint.copy(alpha = 0.25f),
-                        FolioColors.AuroraViolet.copy(alpha = 0.20f)
-                    )
-                )
-            )
-            drawPath(
-                path = folioPath,
-                brush = FolioBrushes.AuroraSpectrum,
-                style = Stroke(width = 2.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
-
-            // Central prism diamond
-            val prism = Path().apply {
-                moveTo(cx, cy - h * 0.18f)
-                lineTo(cx + w * 0.18f, cy + h * 0.04f)
-                lineTo(cx, cy + h * 0.24f)
-                lineTo(cx - w * 0.18f, cy + h * 0.04f)
-                close()
-            }
-            drawPath(
-                path = prism,
-                brush = FolioBrushes.MintAzure,
-                style = Stroke(width = 2.2f, join = StrokeJoin.Round)
-            )
-
-            // Laser scan refraction line
-            drawLine(
-                brush = FolioBrushes.AuroraSpectrum,
-                start = Offset(w * 0.08f, cy + h * 0.04f),
-                end = Offset(w * 0.92f, cy + h * 0.04f),
-                strokeWidth = 2.2f,
-                cap = StrokeCap.Round
-            )
-        }
+        FolioLogoMark(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(5.dp)
+        )
     }
 }
 
@@ -525,14 +453,17 @@ private fun GlassIconButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     tint: Color
 ) {
-    Surface(
+    GlassSurface(
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = FolioColors.ObsidianCard.copy(alpha = 0.85f),
-        border = BorderStroke(1.dp, FolioColors.GlassBorderBright.copy(alpha = 0.6f)),
+        shape = RoundedCornerShape(13.dp),
+        borderBrush = FolioBrushes.GlassSpecularBorder,
+        fillBrush = FolioBrushes.GlassPillFill,
         modifier = Modifier.size(38.dp)
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
             Icon(
                 icon,
                 contentDescription = contentDescription,
@@ -701,13 +632,11 @@ private fun DocumentCard(
     }
     val dotColor = remember(doc.category) { categoryDotColor(doc.category) }
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(FolioBrushes.GlassCardFill)
-            .border(1.dp, FolioBrushes.SubtleAuroraBorder, RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
+    GlassSurface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        borderBrush = FolioBrushes.GlassSpecularBorder,
+        onClick = onClick
     ) {
         Row(
             modifier = Modifier

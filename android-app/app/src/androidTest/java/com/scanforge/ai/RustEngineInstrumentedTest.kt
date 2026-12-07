@@ -2,6 +2,7 @@ package com.scanforge.ai
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -57,8 +58,26 @@ class RustEngineInstrumentedTest {
         val resp = json.decodeFromString<SearchResponse>(searchJson)
         assertTrue(resp.hits.any { it.doc.id == "e2e-doc-1" })
 
-        // 3. Dismiss storage permission prompt if shown, verify Compose UI renders & sample scan works
+        // 3. Wait for Compose logo intro animation to complete, dismiss storage prompt if shown, verify UI
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            runCatching {
+                composeRule.onNodeWithContentDescription("Quick Sample Scan").assertIsDisplayed()
+                true
+            }.getOrDefault(false) || runCatching {
+                composeRule.onNodeWithText("Not Now").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
         runCatching { composeRule.onNodeWithText("Not Now").performClick() }
+        composeRule.waitUntil(timeoutMillis = 6000) {
+            runCatching {
+                composeRule.onAllNodesWithText("FolioLens").fetchSemanticsNodes().size == 1 &&
+                    run {
+                        composeRule.onNodeWithContentDescription("Quick Sample Scan").assertIsDisplayed()
+                        true
+                    }
+            }.getOrDefault(false)
+        }
         composeRule.onNodeWithText("FolioLens").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Quick Sample Scan").performClick()
     }

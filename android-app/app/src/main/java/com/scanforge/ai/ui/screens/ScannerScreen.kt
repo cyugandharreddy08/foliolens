@@ -70,6 +70,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.scanforge.ai.ocr.OcrAndPdfHelper
 import com.scanforge.ai.rust.FilterMode
+import com.scanforge.ai.ui.components.GlassSurface
+import com.scanforge.ai.ui.theme.FolioBrushes
 import com.scanforge.ai.viewmodel.PendingScan
 import com.scanforge.ai.viewmodel.ScanViewModel
 import kotlin.math.hypot
@@ -527,10 +529,10 @@ fun ScannerScreen(
                 }
 
                 // Obsidian Glassmorphic Capture Dock
-                Surface(
+                GlassSurface(
                     shape = CircleShape,
-                    color = ScanCard.copy(alpha = 0.86f),
-                    border = BorderStroke(1.dp, glassBorder),
+                    borderBrush = FolioBrushes.GlassSpecularBorder,
+                    fillBrush = FolioBrushes.GlassPillFill,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 26.dp, start = 16.dp, end = 16.dp)

@@ -28,6 +28,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.AlertDialog
@@ -46,6 +47,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.scanforge.ai.ota.OtaState
 import com.scanforge.ai.ota.OtaUpdateManager
 import kotlinx.coroutines.launch
+import com.scanforge.ai.ui.components.FolioLogoIntroOverlay
 import com.scanforge.ai.ui.screens.DocumentDetailScreen
 import com.scanforge.ai.ui.screens.LibraryScreen
 import com.scanforge.ai.ui.screens.MlInsightsScreen
@@ -259,8 +261,10 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val navKey = if (selectedDoc != null) "DETAIL_${selectedDoc!!.id}" else route.name
+                var showLogoIntro by remember { mutableStateOf(true) }
 
-                AnimatedContent(
+                androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize()) {
+                    AnimatedContent(
                     targetState = navKey,
                     transitionSpec = {
                         (fadeIn(tween(240)) + slideInHorizontally(
@@ -313,6 +317,12 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
+                    }
+
+                    FolioLogoIntroOverlay(
+                        visible = showLogoIntro,
+                        onFinished = { showLogoIntro = false }
+                    )
                 }
             }
         }
